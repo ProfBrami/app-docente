@@ -502,7 +502,7 @@ function secFirme(x, c) {
   let inner = head('firme', c, esc(titolo), `<span class="tag tag-accent">${status}</span>`);
   if (prossima) inner += alertBox(`<strong>Prossima bozza alle ${hhmm(pronta(prossima))}</strong> (${esc(prossima.cls)} · ${oreLabel(prossima)}): ogni firma compare 5 minuti dopo la fine dell'ora. Mancano ${durata(pronta(prossima) - mins)}.`);
   if (!crOk && todayB.length) inner += alertBox(`<strong>Classroom non raggiungibile.</strong> ${esc(fonte('classroom').errore || '')} Senza Classroom le bozze non vengono generate.`);
-  if (todayB.length) inner += '<span class="small m62">Modifica la bozza con quello che hai fatto in classe, poi premi Copia firma e incollala su Classeviva. La versione copiata resta qui e serve a migliorare le bozze successive.</span>';
+  if (todayB.length) inner += '<span class="small m62">Modifica la bozza con quello che hai fatto in classe, poi premi Copia firma e incollala su Classeviva. La versione copiata resta qui e serve per la continuità delle bozze successive.</span>';
   if (!todayB.length) inner += '<p style="margin:0;font-size:14px">Nessuna lezione oggi: niente da firmare.</p>';
   inner += `<div class="cards">${items}</div>` + cmdFooter('firme', true);
   return sec('firme', c, inner);
@@ -836,7 +836,7 @@ function renderSpesa() {
   let credito = cr
     ? `<div class="sp-big"${residuo < 5 ? ' style="color:var(--color-accent-700)"' : ''}>${dollari(Math.max(residuo, 0))}</div>
        <span class="small m62">Residuo stimato: ${dollari(cr.usd)} caricati il ${dmyIso(cr.data)}, spesi ${dollari(spesoDal)} da allora.</span>
-       <span style="font-size:14px">${durata === null ? 'Durata non ancora stimabile: serve qualche giorno di conteggio.' : residuo <= 0 ? '<strong>Credito probabilmente esaurito:</strong> firme e report si fermano finché non ricarichi.' : `Al ritmo attuale dura circa <strong>${durata} giorni</strong> (fino al ${dmy(addDays(now, durata))}).`}</span>`
+       <span style="font-size:14px">${durata === null ? 'Durata non ancora stimabile: serve qualche giorno di conteggio.' : residuo <= 0 ? '<strong>Credito probabilmente esaurito:</strong> report e circolari si fermano finché non ricarichi.' : `Al ritmo attuale dura circa <strong>${durata} giorni</strong> (fino al ${dmy(addDays(now, durata))}).`}</span>`
       + (residuo < 5 && residuo > 0 ? alertBox('<strong>Credito quasi finito.</strong> Ricarica o attiva la ricarica automatica sulla Console di Anthropic.') : '')
     : '<p class="m62" style="margin:0;font-size:14px">Inserisci il credito che hai caricato e la data della ricarica: l\'app stima quanto resta e quanti giorni dura.</p>';
   credito += `<div class="row" style="align-items:flex-end">
@@ -869,8 +869,7 @@ function renderSpesa() {
   html += blocco('Risparmi attivi', 'Spesa Claude · 05', `<ul class="sp-r">
     <li><b>Report lezioni</b> con ${esc(NOMI_MODELLI[m.report] || m.report || 'Opus')} tramite la Batch API: metà prezzo, arriva entro circa un'ora.</li>
     <li><b>Report una volta sola</b> alle 15:00: nessun nuovo tentativo automatico; le classi in errore si rigenerano solo con «Riprova».</li>
-    <li><b>Firme</b> con ${esc(NOMI_MODELLI[m.firme] || m.firme || '')}: metà prezzo di Opus.</li>
-    <li><b>Posta della scuola</b> con ${esc(NOMI_MODELLI[m.posta] || m.posta || '')}: circa 40 volte più economico di Opus.</li>
+    ${m.firme ? '' : '<li><b>Firme e posta della scuola</b> senza Claude: regole fisse nel backend, nessuna chiave e nessun costo.</li>'}
     <li><b>Circolari e moduli</b> restano su ${esc(NOMI_MODELLI[m.circolari] || m.circolari || 'Opus')}: partono solo quando trascini un documento.</li></ul>`);
 
   return `<div class="grid">${html}</div>`;
