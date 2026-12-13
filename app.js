@@ -87,7 +87,7 @@ const S = {
   done: ls.json(K.done, {}), mod: ls.json(K.mod, {}), coda: ls.json(K.coda, []), nascoste: ls.json(K.nascoste, []), lette: ls.json(K.lette, []), docChiuse: ls.json(K.docChiuse, []), docEsiti: {}, pmFatti: ls.json(K.pmFatti, []), pmChiesto: false, ultimaFirmata: 0, invio: null, invioErr: '', trascina: false, tickets: ls.json(K.ut, []), note: ls.get(K.note, ''),
   utLab: LABS[0], utText: '',
   variante: ls.get(K.variante, 'A'), tema: ls.get(K.tema, 'auto'),
-  pagina: '', menu: false, credito: ls.json(K.credito, null), crUsd: '', crData: '',
+  pagina: '', menu: false, storicoAperte: new Set(), credito: ls.json(K.credito, null), crUsd: '', crData: '',
   ver: { dati: ls.json(K.verifiche, null), carico: false, err: '', at: 0 }, verSel: '', verClasse: '', verCorr: {},
   ele: { dati: ls.json(K.elenchi, null), carico: false, err: '', classe: '', sel: ls.json(K.eleSel, {}), titolo: '' }
 };
@@ -504,8 +504,37 @@ function secFirme(x, c) {
   if (!crOk && todayB.length) inner += alertBox(`<strong>Classroom non raggiungibile.</strong> ${esc(fonte('classroom').errore || '')} Senza Classroom le bozze non vengono generate.`);
   if (todayB.length) inner += '<span class="small m62">Modifica la bozza con quello che hai fatto in classe, poi premi Copia firma e incollala su Classeviva. La versione copiata resta qui e serve per la continuità delle bozze successive.</span>';
   if (!todayB.length) inner += '<p style="margin:0;font-size:14px">Nessuna lezione oggi: niente da firmare.</p>';
-  inner += `<div class="cards">${items}</div>` + cmdFooter('firme', true);
+  inner += `<div class="cards">${items}</div>`;
+  if (S.pagina === 'firme') inner += storicoFirme(x);
+  inner += cmdFooter('firme', true);
   return sec('firme', c, inner);
+}
+
+// Firme già messe (giorni prima di oggi), divise per classe e in ordine cronologico (data, poi ora).
+// Fonti: storico per classe del backend (storico_firme) e firme dei giorni scorsi presenti nello snapshot (firme).
+function storicoFirme(x) {
+  const { d, M, today } = x, oggi = iso(today), tutte = {};
+  const metti = (cls, e) => { if (!cls || !e.testo || !e.data || e.data >= oggi) return; (tutte[cls] = tutte[cls] || {})[e.data + '-' + e.ora] = e; };
+  Object.entries(d.storico_firme || {}).forEach(([cls, arr]) => (Array.isArray(arr) ? arr : []).forEach(e => metti(cls, { data: e.data, ora: Number(e.ora), num: e.num || 1, testo: String(e.testo || '').trim(), copiata: e.copiata })));
+  Object.entries(d.firme || {}).forEach(([g, ore]) => Object.entries(ore || {}).forEach(([o, v]) => {
+    const r = firmaRec(v), testo = String(r.testo || '').trim();
+    if (!testo || (typeof v === 'object' && !r.copiata && !r.firmata)) return; // bozze mai copiate né firmate: non sono firme messe
+    const b = r.classe ? null : M.blocks(new Date(g + 'T12:00:00')).find(z => z.first === Number(o));
+    metti(r.classe || (b && b.cls), { data: g, ora: Number(o), num: r.num || (b && b.num) || 1, testo, copiata: r.copiata });
+  }));
+  const classi = Object.keys(tutte).sort();
+  const orario = (ora, num) => { const s = M.ore.find(h => h.n === ora), e = M.ore.find(h => h.n === ora + num - 1); return s && e ? s.s + '–' + e.e : ''; };
+  let html = `<div class="fs-h"><span class="kicker">Firme già messe</span><span class="small m62">Per classe, dalla più vecchia alla più recente.</span></div>`;
+  if (!classi.length) return html + empty('Ancora nessuna firma nello storico.', 'Compaiono qui le firme dei giorni scorsi copiate con Copia firma.');
+  html += classi.map(cls => {
+    const el = Object.values(tutte[cls]).sort((p, q) => p.data.localeCompare(q.data) || p.ora - q.ora), ult = el[el.length - 1];
+    const righe = el.map(e => {
+      const g = new Date(e.data + 'T12:00:00'), b = { first: e.ora, last: e.ora + e.num - 1 }, h = orario(e.ora, e.num);
+      return `<li><span class="fs-d">${GG[g.getDay()].slice(0, 3)} ${dmy(g)}<small>${oreLabel(b)}${h ? ' · ' + h : ''}</small></span><span class="fs-t">${esc(e.testo)}</span></li>`;
+    }).join('');
+    return `<details class="art fs" data-cls="${esc(cls)}"${S.storicoAperte.has(cls) ? ' open' : ''}><summary class="art-h"><span class="art-t">${esc(cls)} <small>· ${el.length} ${el.length === 1 ? 'firma' : 'firme'}</small></span><span class="m65" style="font-size:11px">Ultima ${dmy(new Date(ult.data + 'T12:00:00'))} · ${oreLabel({ first: ult.ora, last: ult.ora + ult.num - 1 })}</span></summary><ul class="plain fs-l">${righe}</ul></details>`;
+  }).join('');
+  return html;
 }
 
 // Stato del report: quello pronto per il prossimo giorno di lezione, oppure in attesa/in preparazione/con un problema.
@@ -631,6 +660,8 @@ document.addEventListener('dragstart', e => {
   if (r.url) e.dataTransfer.setData('text/uri-list', r.url);
   e.dataTransfer.setData('text/plain', r.url || r.nome);
 });
+// apertura delle classi nello storico firme: la ricorda tra un render e l'altro
+document.addEventListener('toggle', e => { const t = e.target; if (t.classList && t.classList.contains('fs')) S.storicoAperte[t.open ? 'add' : 'delete'](t.dataset.cls); }, true);
 document.addEventListener('dragend', () => { if (S.trascinoFile) { S.trascinoFile = false; render(); } });
 
 function circolariVisibili(d) {

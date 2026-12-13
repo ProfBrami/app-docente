@@ -6,7 +6,7 @@
  * che invia qui (doPost) lo stato delle classi e, 5 minuti dopo ogni ora, i contenuti nuovi dello stream.
  * Setup: verifica() per autorizzare, installa(), poi Distribuisci → App web.
  * Lo snapshot è tenuto in CacheService (6 h, rinnovato dal trigger ogni 15 min): nessun file creato su Drive.
- * Firme del giorno (F_aaaa-mm-gg), storico delle firme copiate per classe (S_classe), report lezioni
+ * Firme del giorno (F_aaaa-mm-gg), storico delle firme copiate per classe (S_classe, mostrato nella pagina Firme), report lezioni
  * (R_data, RC_data_classe) e circolari nascoste (H_CIRC) sono in Script Properties.
  * Supplenze: file supplenze.json su Drive e quelle trovate nei PDF delle variazioni trascinati nell'app (SUP).
  * Agenda ClasseViva: agenda.json su Drive, scritto ogni sabato dal task Claude in Chrome (le due settimane successive);
@@ -156,6 +156,7 @@ function aggiorna() {
       orientamento: cal.orientamento,
       classi: unisciClassi_(cr.classi, extra.classi),
       firme: firmeSnap_(extra.firme),
+      storico_firme: storicoFirmeSnap_(),
       orario: extra.orario || null,
       calendario: CALENDARIO
     };
@@ -491,7 +492,7 @@ function salvaFirmaCopiata_(b) {
     giorno[k] = rec; salvaFirmeGiorno_(b.data, giorno);
     // storico per classe: versione definitiva + bozza originale, così la generazione successiva impara dalle correzioni
     const cls = rec.classe || b.classe, st = storico_(cls).filter(x => !(x.data === b.data && String(x.ora) === k));
-    st.unshift({ data: b.data, ora: Number(k), num: rec.num, bozza: rec.bozza && rec.bozza.trim() !== testo ? rec.bozza : '', finale: testo });
+    st.unshift({ data: b.data, ora: Number(k), num: rec.num, bozza: rec.bozza && rec.bozza.trim() !== testo ? rec.bozza : '', finale: testo, copiata: rec.copiata });
     while (st.length > 1 && JSON.stringify(st).length > 8500) st.pop(); // limite di una Script Property: 9 KB
     P_().setProperty('S_' + cls, JSON.stringify(st));
   } finally { lock.releaseLock(); }
@@ -507,6 +508,14 @@ function firmeSnap_(daDrive) { // ultimi 3 giorni: firme generate/copiate, sopra
   }
   return Object.keys(out).length ? out : null;
 }
+// Storico delle firme già messe, per classe (S_classe), per la pagina Firme dell'app: solo data, ora, numero di ore e testo finale.
+function storicoFirmeSnap_() {
+  const out = {}, props = P_().getProperties();
+  Object.keys(props).filter(k => /^S_[^_]+$/.test(k)).forEach(k => {
+    try { out[k.slice(2)] = JSON.parse(props[k]).map(x => ({ data: x.data, ora: x.ora, num: x.num || 1, testo: x.finale, copiata: x.copiata || null })); } catch (err) {}
+  });
+  return out;
+}
 function puliziaFirme_() {
   const limite = Utilities.formatDate(new Date(Date.now() - 14 * 864e5), TZ, 'yyyy-MM-dd');
   Object.keys(P_().getProperties()).filter(k => /^F_\d{4}-\d{2}-\d{2}$/.test(k) && k.slice(2) < limite).forEach(k => P_().deleteProperty(k));
@@ -515,6 +524,7 @@ function ritoccaSnap_() { // aggiorna firme e classi nello snapshot senza rilegg
   const snap = leggiSnap_(); if (!snap) { aggiorna(); return; }
   const ex = JSON.parse(CacheService.getScriptCache().get('extra') || '{}'), cr = statoClassroom_();
   snap.firme = firmeSnap_(ex.firme);
+  snap.storico_firme = storicoFirmeSnap_();
   snap.report = reportSnap_();
   snap.calendario = CALENDARIO;
   snap.spesa = spesaSnap_();
