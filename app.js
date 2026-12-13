@@ -510,7 +510,7 @@ function secFirme(x, c) {
   return sec('firme', c, inner);
 }
 
-// Firme già messe (giorni prima di oggi), divise per classe e in ordine cronologico (data, poi ora).
+// Firme già messe (giorni prima di oggi), divise per classe, la più recente in alto (data, poi ora, decrescenti).
 // Fonti: storico per classe del backend (storico_firme) e firme dei giorni scorsi presenti nello snapshot (firme).
 function storicoFirme(x) {
   const { d, M, today } = x, oggi = iso(today), tutte = {};
@@ -524,10 +524,10 @@ function storicoFirme(x) {
   }));
   const classi = Object.keys(tutte).sort();
   const orario = (ora, num) => { const s = M.ore.find(h => h.n === ora), e = M.ore.find(h => h.n === ora + num - 1); return s && e ? s.s + '–' + e.e : ''; };
-  let html = `<div class="fs-h"><span class="kicker">Firme già messe</span><span class="small m62">Per classe, dalla più vecchia alla più recente.</span></div>`;
+  let html = `<div class="fs-h"><span class="kicker">Firme già messe</span><span class="small m62">Per classe, dalla più recente alla più vecchia.</span></div>`;
   if (!classi.length) return html + empty('Ancora nessuna firma nello storico.', 'Compaiono qui le firme dei giorni scorsi copiate con Copia firma.');
   html += classi.map(cls => {
-    const el = Object.values(tutte[cls]).sort((p, q) => p.data.localeCompare(q.data) || p.ora - q.ora), ult = el[el.length - 1];
+    const el = Object.values(tutte[cls]).sort((p, q) => q.data.localeCompare(p.data) || q.ora - p.ora), ult = el[0];
     const righe = el.map(e => {
       const g = new Date(e.data + 'T12:00:00'), b = { first: e.ora, last: e.ora + e.num - 1 }, h = orario(e.ora, e.num);
       return `<li><span class="fs-d">${GG[g.getDay()].slice(0, 3)} ${dmy(g)}<small>${oreLabel(b)}${h ? ' · ' + h : ''}</small></span><span class="fs-t">${esc(e.testo)}</span></li>`;
