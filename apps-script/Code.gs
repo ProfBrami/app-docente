@@ -78,6 +78,7 @@ function doGet(e) {
   if (p.file) return json_(scaricaDocumento_(p.file));
   if (p.verifiche) return json_(verificheSnap_());
   if (p.elenchi) return json_(elenchiSnap_());
+  if (p.laboratori) return json_(laboratoriSnap_());
   if (p.promemoria) return json_({ promemoria: promemoriaApple_() });
   if (p.richiesta_verifiche) return json_({ richiesta: P_().getProperty('VER_RICHIESTA') || null });
   const snap = p.refresh === '1' ? aggiorna() : (leggiSnap_() || aggiorna());
@@ -112,6 +113,8 @@ function doPost(e) {
     if (b.azione === 'verifica_corretta') return json_(segnaVerificaCorretta_(b));
     if (b.azione === 'elenco_registra') return json_(registraElenco_(b));
     if (b.azione === 'elenco_elimina') return json_(eliminaElenco_(b));
+    if (b.azione === 'laboratorio_salva') return json_(salvaLaboratorio_(b));
+    if (b.azione === 'laboratorio_elimina') return json_(eliminaLaboratorio_(b));
     if (b.azione === 'aggiorna_verifiche') { const t = new Date().toISOString(); P_().setProperty('VER_RICHIESTA', t); return json_({ ok: true, richiesta: t }); }
     return json_({ errore: 'azione sconosciuta' });
   } catch (err) { return json_({ errore: String(err.message || err).slice(0, 300) }); }
@@ -703,6 +706,68 @@ function eliminaElenco_(b) {
   const id = String(b.id || ''); if (!id) return { errore: 'elenco mancante' };
   const lock = LockService.getScriptLock(); lock.waitLock(30000);
   try { salvaStoricoElenchi_(storicoElenchi_(elenchiDriveSicuro_()).filter(x => x.id !== id)); } finally { lock.releaseLock(); }
+  return { ok: true };
+}
+
+/* ---------- laboratori (pagina «Laboratori» dell'app) ---------- */
+// Mappa delle postazioni, IP e dati dei PC di ogni laboratorio. Alla prima lettura si importa laboratori.json da
+// "Dashboard Docente/dati" su Drive (mai nel repo pubblico: c'è la password di amministratore delle macchine);
+// poi i dati stanno nelle Script Properties (LAB_0..n, LAB_STATO) e le modifiche fatte nell'app valgono su tutti i dispositivi.
+function laboratoriDrive_() {
+  const it = DriveApp.getFoldersByName('Dashboard Docente');
+  if (!it.hasNext()) return null;
+  const sub = it.next().getFoldersByName('dati');
+  if (!sub.hasNext()) return null;
+  const fit = sub.next().getFilesByName('laboratori.json'), fs = [];
+  while (fit.hasNext()) fs.push(fit.next());
+  if (!fs.length) return null;
+  fs.sort((a, b) => b.getLastUpdated() - a.getLastUpdated());
+  return JSON.parse(fs[0].getBlob().getDataAsString());
+}
+function leggiLaboratori_() {
+  const st = JSON.parse(P_().getProperty('LAB_STATO') || 'null');
+  if (!st) {
+    let drive = null;
+    try { drive = laboratoriDrive_(); } catch (e) { return { laboratori: [], errore: 'laboratori.json illeggibile: ' + String(e.message || e).slice(0, 150) }; }
+    if (!drive) return { laboratori: [], errore: null }; // niente da importare: si parte vuoti, si importa alla prima lettura riuscita
+    const iniziale = Array.isArray(drive.laboratori) ? drive.laboratori : [];
+    salvaLaboratori_(iniziale);
+    return { laboratori: iniziale, errore: null };
+  }
+  let s = ''; for (let i = 0; i < (st.n || 0); i++) s += P_().getProperty('LAB_' + i) || '';
+  return { laboratori: JSON.parse(s || '[]'), errore: null };
+}
+function salvaLaboratori_(lista) {
+  const prima = JSON.parse(P_().getProperty('LAB_STATO') || 'null') || { n: 0 };
+  const s = JSON.stringify(lista), n = Math.ceil(s.length / 8000), pezzi = {};
+  for (let i = 0; i < n; i++) pezzi['LAB_' + i] = s.slice(i * 8000, (i + 1) * 8000);
+  pezzi.LAB_STATO = JSON.stringify({ n, aggiornato: new Date().toISOString() });
+  P_().setProperties(pezzi);
+  for (let i = n; i < (prima.n || 0); i++) P_().deleteProperty('LAB_' + i);
+}
+function laboratoriSnap_() {
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try { const r = leggiLaboratori_(); return { aggiornato: new Date().toISOString(), errore: r.errore, laboratori: r.laboratori }; }
+  finally { lock.releaseLock(); }
+}
+// b: { laboratorio: { id, nome, password, note, docente: {…}, file: [ { sx: [pc…], dx: [pc…] } ] } }: sostituisce quello con lo stesso id
+function salvaLaboratorio_(b) {
+  const l = b.laboratorio || {}, id = String(l.id || '');
+  if (!id || !String(l.nome || '').trim() || !Array.isArray(l.file)) return { errore: 'laboratorio non valido' };
+  if (JSON.stringify(l).length > 60000) return { errore: 'laboratorio troppo grande' };
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    const r = leggiLaboratori_(); if (r.errore) return { errore: r.errore };
+    const lista = r.laboratori, i = lista.findIndex(x => x.id === id);
+    if (i < 0) lista.push(l); else lista[i] = l;
+    salvaLaboratori_(lista);
+  } finally { lock.releaseLock(); }
+  return { ok: true };
+}
+function eliminaLaboratorio_(b) {
+  const id = String(b.id || ''); if (!id) return { errore: 'laboratorio mancante' };
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try { const r = leggiLaboratori_(); if (r.errore) return { errore: r.errore }; salvaLaboratori_(r.laboratori.filter(x => x.id !== id)); } finally { lock.releaseLock(); }
   return { ok: true };
 }
 

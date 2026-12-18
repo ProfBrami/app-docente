@@ -295,6 +295,47 @@ textarea.note{min-height:150px;resize:vertical;font-size:14px;line-height:1.5}
 .ele-ct b{font-family:var(--font-heading);font-size:15px}
 .ele-ct span{font-size:11.5px;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--color-text) 60%,transparent)}
 .ele-del{align-self:flex-start;font-size:12.5px;min-height:28px;padding:2px 10px}
+/* Laboratori: mappa delle postazioni (fronte aula in alto, corridoio centrale, file numerate) */
+.lab{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:start}
+@media (max-width:860px){.lab{grid-template-columns:1fr}}
+.lab-mappa{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.lab-fila{display:grid;grid-template-columns:1fr 46px 1fr;gap:6px;align-items:stretch}
+.lab-lato{display:flex;min-width:0}
+.lab-sx{justify-content:flex-end}
+.lab-corr{display:flex;align-items:center;justify-content:center;border-left:1px dashed var(--color-divider);border-right:1px dashed var(--color-divider)}
+.lab-corr span{font-size:11px;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--color-text) 55%,transparent);text-align:center;line-height:1.1}
+.lab-testa .lab-corr,.lab-piede .lab-corr{border:0}
+.lab-testa .lab-corr span,.lab-piede .lab-corr span{font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+.lab-piede .lab-lato:last-child{justify-content:flex-end}
+.lab-banco{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));width:calc(var(--n) * 50%);min-width:0;border:1.5px solid color-mix(in srgb,var(--color-text) 70%,transparent);border-radius:6px;overflow:hidden;background:var(--card,var(--color-surface))}
+.lab-doc{width:58%;border-color:var(--h);background:color-mix(in srgb,var(--h) 10%,var(--card,var(--color-surface)))}
+.lab-vuoto{flex:1}
+.lab-pc{all:unset;box-sizing:border-box;cursor:pointer;position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 4px 8px;min-height:72px;min-width:0;text-align:center}
+.lab-pc + .lab-pc{border-left:1px solid var(--color-divider)}
+.lab-pc b{font-size:12px;align-self:flex-start;padding-left:3px;color:color-mix(in srgb,var(--color-text) 75%,transparent)}
+.lab-ip{font-family:var(--font-heading);font-size:22px;font-variant-numeric:tabular-nums;line-height:1.1}
+.lab-tag{font-size:9.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:#b5402a}
+.lab-pc.noint{background:color-mix(in srgb,#d9654c 12%,transparent)}
+.lab-pc:hover{background:color-mix(in srgb,var(--h) 12%,transparent)}
+.lab-pc.on{background:color-mix(in srgb,var(--h) 24%,transparent);box-shadow:inset 0 0 0 2px var(--h)}
+.lab-pc:focus-visible{outline:2px solid var(--color-accent);outline-offset:-2px}
+.lab-nota{position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--h)}
+.lab-form{display:flex;flex-direction:column;gap:10px;margin:6px 0 12px}
+.lab-f{display:flex;flex-direction:column;gap:4px}
+.lab-f textarea{resize:vertical;font:inherit}
+.lab-chk{display:flex;align-items:center;gap:8px;cursor:pointer}
+.lab-chk input{width:18px;height:18px;margin:0;accent-color:var(--h)}
+.lab-dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:8px 0 14px;font-size:14px}
+.lab-dl dt{color:color-mix(in srgb,var(--color-text) 62%,transparent)}
+.lab-dl dd{margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lab-dl .btn{min-height:26px;padding:1px 8px;font-size:12px}
+.lab-pw{font-family:var(--font-mono,monospace);font-size:14px}
+.lab-note{display:flex;flex-direction:column;gap:6px;margin:6px 0 12px;font-size:13.5px}
+.lab-link{all:unset;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.lab-griglia{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:10px 0 14px}
+.lab-pericolo{margin-top:18px;padding-top:12px;border-top:1px solid var(--color-divider)}
+.lab-nuovo{max-width:760px}
+.ver-h > .lab-azioni{display:flex;flex-direction:row;gap:8px;align-items:center;flex-wrap:wrap}
 
 /* ============================================================
    Nuovo layout: menu laterale (computer) / barra in basso (iPhone, iPad), una pagina per sezione,
@@ -410,6 +451,7 @@ html:has(.app),body:has(.app){background:var(--page)}
 .app [data-id="classi"],#s-classi{--h:#c07a5c}
 .app [data-id="verifiche"],.pg-verifiche{--h:#b0708e}
 .app [data-id="elenchi"],.pg-elenchi{--h:#5a8f6a}
+.app [data-id="laboratori"],.pg-laboratori{--h:#4a7fb0}
 .app [data-id="incarichi"],#s-ut,#s-ricond,#s-orient{--h:#8a9550}
 .app [data-id="note"],#s-note{--h:#c4a63e}
 .app [data-id="spesa"],.pg-spesa{--h:#6f8f9e}
