@@ -737,7 +737,34 @@ function leggiLaboratori_() {
     return { laboratori: iniziale, errore: null };
   }
   let s = ''; for (let i = 0; i < (st.n || 0); i++) s += P_().getProperty('LAB_' + i) || '';
-  return { laboratori: JSON.parse(s || '[]'), errore: null };
+  const lista = JSON.parse(s || '[]');
+  try { if (aggiungiLaboratoriDrive_(lista)) salvaLaboratori_(lista); } catch (e) { /* il file delle aggiunte non blocca la lettura */ }
+  return { laboratori: lista, errore: null };
+}
+// Laboratori nuovi preparati fuori dall'app: laboratori-aggiunte.json in "Dashboard Docente/dati" ({ laboratori: [...] }).
+// Un laboratorio del file entra una volta sola, se il suo id non c'è ancora; gli id già visti stanno in LAB_IMPORTATI,
+// così un laboratorio eliminato dall'app non ricompare. Il file si rilegge solo quando cambia (LAB_AGGIUNTE_TS).
+function aggiungiLaboratoriDrive_(lista) {
+  const it = DriveApp.getFoldersByName('Dashboard Docente'); if (!it.hasNext()) return false;
+  const sub = it.next().getFoldersByName('dati'); if (!sub.hasNext()) return false;
+  const fit = sub.next().getFilesByName('laboratori-aggiunte.json'), fs = [];
+  while (fit.hasNext()) fs.push(fit.next());
+  if (!fs.length) return false;
+  const ts = String(Math.max(...fs.map(f => f.getLastUpdated().getTime())));
+  if (P_().getProperty('LAB_AGGIUNTE_TS') === ts) return false;
+  const visti = JSON.parse(P_().getProperty('LAB_IMPORTATI') || '[]');
+  let aggiunti = 0;
+  fs.forEach(f => {
+    const j = JSON.parse(f.getBlob().getDataAsString());
+    (Array.isArray(j.laboratori) ? j.laboratori : []).forEach(l => {
+      const id = String((l && l.id) || '');
+      if (!id || !String(l.nome || '').trim() || !Array.isArray(l.file) || visti.indexOf(id) >= 0) return;
+      visti.push(id);
+      if (!lista.some(x => x.id === id)) { lista.push(l); aggiunti++; }
+    });
+  });
+  P_().setProperties({ LAB_IMPORTATI: JSON.stringify(visti), LAB_AGGIUNTE_TS: ts });
+  return aggiunti > 0;
 }
 function salvaLaboratori_(lista) {
   const prima = JSON.parse(P_().getProperty('LAB_STATO') || 'null') || { n: 0 };
