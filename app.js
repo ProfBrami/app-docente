@@ -93,7 +93,7 @@ const S = {
   ele: { dati: ls.json(K.elenchi, null), carico: false, err: '', classe: '', sel: ls.json(K.eleSel, {}), titolo: '' },
   lab: { dati: ls.json(K.lab, null), carico: false, err: '', sel: '', pc: '', bozza: null, datiLab: false, bozzaLab: null, nuovo: null, mostraPw: false, pdfPw: true, fatto: '' },
   // credenziali: in memoria solo finché la sezione è sbloccata (chiave non estraibile); sul dispositivo resta solo il blocco cifrato
-  cred: { blob: ls.json(K.cred, null), letto: !!ls.json(K.cred, null), carico: false, err: '', key: null, sale: null, iter: 0, voci: null, pw1: '', pw2: '', errPw: '', lavoro: '', apri: '', bozza: null, cerca: '', cambio: null, fatto: '', tocco: 0, sfondo: 0 }
+  cred: { blob: ls.json(K.cred, null), letto: !!ls.json(K.cred, null), carico: false, err: '', key: null, sale: null, iter: 0, voci: null, fase: '', tmp: null, msg: '', errPat: '', errori: 0, attesaFino: 0, lavoro: '', apri: '', bozza: null, cerca: '', fatto: '', tocco: 0, sfondo: 0 }
 };
 // Navigazione: «Oggi» è la schermata iniziale, ogni sezione ha la sua pagina (#firme, #verifiche, …).
 // Sul computer menu laterale, su iPhone/iPad barra in basso con le voci principali e «Menu» per le altre.
@@ -213,7 +213,7 @@ let COPIE = {};
 
 /* ---------- render ---------- */
 function render() {
-  if (S.trascinoFile) return; // durante il trascinamento di un file del report la scheda di origine deve restare nel DOM
+  if (S.trascinoFile || PAT.attivo) return; // non ridisegnare mentre si trascina un file o si disegna la sequenza // durante il trascinamento di un file del report la scheda di origine deve restare nel DOM
   if (S.pagina !== 'credenziali') bloccaCredenziali(); // uscendo dalla pagina la sezione si richiude
   const root = document.getElementById('app');
   document.documentElement.dataset.theme = S.tema;
@@ -1438,10 +1438,11 @@ function copiaFirma(el) {
 // Coda delle operazioni da inviare al backend (copia firma, firmata, circolare nascosta): sopravvive a offline e riavvii.
 /* ---------- pagina Credenziali (protetta) ---------- */
 // Credenziali utili dell'istituto (posta, piattaforme, router, stampanti…), modificabili e ben leggibili una volta sbloccata.
-// Cifratura nel browser: la password della sezione genera una chiave AES-GCM 256 (PBKDF2-SHA-256, 600.000 iterazioni,
-// sale casuale); al backend arriva solo il blocco cifrato (Script Properties CRED_*, ?credenziali=1, azione credenziali_salva),
-// uguale su tutti i dispositivi. Né il backend né il repo vedono mai le credenziali in chiaro, e la password della sezione
-// non si salva da nessuna parte: se si dimentica, le credenziali non si recuperano.
+// Si sblocca con una sequenza da disegnare su 9 punti (3×3, come su Android: almeno 4 punti, un punto saltato a metà
+// strada si aggiunge da solo). La sequenza genera una chiave AES-GCM 256 (PBKDF2-SHA-256, 600.000 iterazioni, sale casuale);
+// al backend arriva solo il blocco cifrato (Script Properties CRED_*, ?credenziali=1, azione credenziali_salva), uguale su
+// tutti i dispositivi. La sequenza non si salva da nessuna parte: se si dimentica, le credenziali non si recuperano.
+// Dopo 5 sequenze sbagliate di fila bisogna aspettare 30 secondi.
 // Si richiude da sola dopo 5 minuti senza tocchi, quando l'app resta in secondo piano più di 2 minuti o si cambia pagina.
 const CRED_ITER = 600000, CRED_BLOCCO_MS = 5 * 60e3, CRED_SFONDO_MS = 2 * 60e3, CRED_MOCK = 'pd_credenziali_mock';
 const CRED_CAMPI = [['titolo', 'Servizio / sistema', 'Es. Posta istituzionale, Argo, router Skynet'], ['categoria', 'Categoria', 'Es. Posta, Segreteria, Rete'],
@@ -1475,30 +1476,54 @@ async function caricaCredenziali() {
     const blob = credInCoda() || j.cassaforte; // un salvataggio ancora in coda è più recente di quello del backend
     let { key, voci } = S.cred;
     if (key && blob && (!S.cred.blob || blob.ct !== S.cred.blob.ct)) { // modificate da un altro dispositivo mentre questa era aperta
-      try { voci = await credDecifra(key, blob); } catch (e) { key = null; voci = null; } // password cambiata altrove: si richiude
+      try { voci = await credDecifra(key, blob); } catch (e) { key = null; voci = null; S.cred.fase = ''; } // sequenza cambiata altrove: si richiude
     }
     S.cred = { ...S.cred, blob, key, voci, carico: false, letto: true, err: '' };
     if (blob) ls.set(K.cred, blob); else ls.del(K.cred);
   } catch (e) { S.cred = { ...S.cred, carico: false, letto: !!S.cred.blob, err: e.message || String(e) }; }
   render();
 }
-async function sbloccaCredenziali() {
-  const C = S.cred, pw = C.pw1; if (!C.blob || !pw || C.lavoro) return;
-  S.cred = { ...C, lavoro: 'Sblocco…', errPw: '' }; render();
-  try {
-    const key = await credChiave(pw, deb64(C.blob.sale), C.blob.iter || CRED_ITER), voci = await credDecifra(key, C.blob);
-    S.cred = { ...S.cred, key, iter: C.blob.iter || CRED_ITER, sale: deb64(C.blob.sale), voci, pw1: '', pw2: '', lavoro: '', tocco: Date.now() };
-  } catch (e) { S.cred = { ...S.cred, pw1: '', lavoro: '', errPw: 'Password errata.' }; }
-  render();
+const PAT_C = n => [50 + (n % 3) * 100, 50 + Math.floor(n / 3) * 100]; // centri dei 9 punti nel viewBox 300×300
+const patSegreto = seq => 'sequenza:' + seq.join('-');
+const credFase = () => S.cred.fase || (S.cred.key ? '' : S.cred.blob ? 'sblocca' : 'nuova1');
+async function provaSequenza(seq) { // true se la sequenza apre il blocco attuale
+  try { await credDecifra(await credChiave(patSegreto(seq), deb64(S.cred.blob.sale), S.cred.blob.iter || CRED_ITER), S.cred.blob); return true; } catch (e) { return false; }
 }
-async function creaCassaforte() {
-  const C = S.cred; if (C.lavoro) return;
-  if ((C.pw1 || '').length < 8) { S.cred = { ...C, errPw: 'Usa almeno 8 caratteri.' }; render(); return; }
-  if (C.pw1 !== C.pw2) { S.cred = { ...C, errPw: 'Le due password non coincidono.' }; render(); return; }
-  S.cred = { ...C, lavoro: 'Creo la sezione…', errPw: '' }; render();
-  const sale = crypto.getRandomValues(new Uint8Array(16)), key = await credChiave(C.pw1, sale, CRED_ITER);
-  S.cred = { ...S.cred, key, sale, iter: CRED_ITER, voci: [], pw1: '', pw2: '', lavoro: '', tocco: Date.now() };
-  await salvaCassaforte();
+function sbagliata(msg) {
+  const errori = (S.cred.errori || 0) + 1, attesa = errori % 5 === 0 ? Date.now() + 30e3 : 0;
+  S.cred = { ...S.cred, errori, attesaFino: attesa || S.cred.attesaFino, errPat: attesa ? 'Troppe sequenze sbagliate: riprova tra 30 secondi.' : msg, lavoro: '' };
+  if (attesa) setTimeout(() => { if (S.cred.attesaFino <= Date.now()) { S.cred.errPat = ''; render(); } }, 30e3 + 50);
+}
+async function nuovaChiave(seq) {
+  const sale = crypto.getRandomValues(new Uint8Array(16)), key = await credChiave(patSegreto(seq), sale, CRED_ITER);
+  return { key, sale, iter: CRED_ITER };
+}
+// Chiamata alla fine di ogni disegno, secondo la fase: sblocco, creazione (due volte) o cambio (attuale, nuova, conferma).
+async function sequenzaDisegnata(seq) {
+  const C = S.cred, fase = credFase(); if (C.lavoro || !fase) return;
+  if (C.attesaFino > Date.now()) { render(); return; }
+  if (seq.length < 4) { S.cred = { ...C, errPat: 'Unisci almeno 4 punti.' }; render(); return; }
+  S.cred = { ...C, errPat: '', msg: '' };
+  if (fase === 'sblocca') {
+    if (!C.blob) return;
+    S.cred.lavoro = 'Sblocco…'; render();
+    try {
+      const key = await credChiave(patSegreto(seq), deb64(C.blob.sale), C.blob.iter || CRED_ITER), voci = await credDecifra(key, C.blob);
+      S.cred = { ...S.cred, key, iter: C.blob.iter || CRED_ITER, sale: deb64(C.blob.sale), voci, fase: '', lavoro: '', errori: 0, tocco: Date.now() };
+    } catch (e) { sbagliata('Sequenza sbagliata.'); }
+  } else if (fase === 'nuova1' || fase === 'cambio-nuova1') {
+    S.cred = { ...S.cred, tmp: seq, fase: fase === 'nuova1' ? 'nuova2' : 'cambio-nuova2', msg: 'Ridisegna la stessa sequenza per confermare.' };
+  } else if (fase === 'nuova2' || fase === 'cambio-nuova2') {
+    if (seq.join() !== (C.tmp || []).join()) { S.cred = { ...S.cred, tmp: null, fase: fase === 'nuova2' ? 'nuova1' : 'cambio-nuova1', errPat: 'Le due sequenze non coincidono: ricomincia.' }; render(); return; }
+    S.cred.lavoro = 'Salvo…'; render();
+    S.cred = { ...S.cred, ...(await nuovaChiave(seq)), voci: S.cred.voci || [], tmp: null, fase: '', lavoro: '', fatto: fase === 'nuova2' ? '' : 'pw', tocco: Date.now() };
+    await salvaCassaforte(); return;
+  } else if (fase === 'cambio-vecchia') {
+    S.cred.lavoro = 'Controllo…'; render();
+    if (await provaSequenza(seq)) S.cred = { ...S.cred, fase: 'cambio-nuova1', lavoro: '', errori: 0, msg: 'Ora disegna la nuova sequenza.' };
+    else sbagliata('Non è la sequenza attuale.');
+  }
+  render();
 }
 async function salvaCassaforte() {
   const C = S.cred; if (!C.key) return;
@@ -1509,22 +1534,57 @@ async function salvaCassaforte() {
   render();
 }
 function bloccaCredenziali() {
-  if (!S.cred.key && !S.cred.bozza && !S.cred.cambio) return false;
-  S.cred = { ...S.cred, key: null, sale: null, voci: null, bozza: null, apri: '', cambio: null, pw1: '', pw2: '', errPw: '', cerca: '' };
+  if (!S.cred.key && !S.cred.bozza && !String(S.cred.fase || '').startsWith('cambio')) return false;
+  S.cred = { ...S.cred, key: null, sale: null, voci: null, bozza: null, apri: '', fase: '', tmp: null, msg: '', errPat: '', cerca: '' };
   return true;
 }
-async function cambiaPasswordCred() {
-  const C = S.cred, b = C.cambio || {}; if (!C.key || !C.blob || C.lavoro) return;
-  const err = m => { S.cred = { ...S.cred, cambio: { ...b, err: m } }; render(); };
-  if ((b.nuova || '').length < 8) return err('La nuova password deve avere almeno 8 caratteri.');
-  if (b.nuova !== b.conferma) return err('Le due nuove password non coincidono.');
-  S.cred = { ...C, lavoro: 'Cambio la password…' }; render();
-  try { await credDecifra(await credChiave(b.vecchia || '', deb64(C.blob.sale), C.blob.iter || CRED_ITER), C.blob); }
-  catch (e) { S.cred = { ...S.cred, lavoro: '' }; return err('La password attuale non è giusta.'); }
-  const sale = crypto.getRandomValues(new Uint8Array(16)), key = await credChiave(b.nuova, sale, CRED_ITER);
-  S.cred = { ...S.cred, key, sale, iter: CRED_ITER, cambio: null, lavoro: '', fatto: 'pw' };
-  await salvaCassaforte();
+// Tastierino a 9 punti: si disegna trascinando (dito, penna o mouse); le linee si aggiornano senza ridisegnare la pagina.
+const PAT = { attivo: false, seq: [], el: null };
+function padSequenza() {
+  const C = S.cred, ferma = C.attesaFino > Date.now() || !!C.lavoro;
+  return `<div class="pat${ferma ? ' ferma' : ''}${C.errPat ? ' errore' : ''}" id="pat" role="application" aria-label="Disegna la sequenza unendo i punti">
+    <svg viewBox="0 0 300 300"><polyline class="pat-linea" points=""/><line class="pat-coda" x1="0" y1="0" x2="0" y2="0" style="display:none"/>
+    ${Array.from({ length: 9 }, (_, n) => { const [x, y] = PAT_C(n); return `<circle class="pat-alone" data-n="${n}" cx="${x}" cy="${y}" r="26"/><circle class="pat-p" data-n="${n}" cx="${x}" cy="${y}" r="9"/>`; }).join('')}</svg></div>`;
 }
+function patPunto(svg, e) {
+  const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * 300 / r.width, y = (e.clientY - r.top) * 300 / r.height;
+  return { x, y, n: [...Array(9).keys()].find(n => { const [cx, cy] = PAT_C(n); return Math.hypot(cx - x, cy - y) < 36; }) };
+}
+function patAggiungi(n) {
+  if (n === undefined || PAT.seq.includes(n)) return;
+  const u = PAT.seq[PAT.seq.length - 1];
+  if (u !== undefined) { // punto a metà strada (es. 0→2 passa per 1): si aggiunge da solo, come su Android
+    const [ax, ay] = PAT_C(u), [bx, by] = PAT_C(n), m = [...Array(9).keys()].find(k => { const [cx, cy] = PAT_C(k); return cx === (ax + bx) / 2 && cy === (ay + by) / 2; });
+    if (m !== undefined && !PAT.seq.includes(m)) PAT.seq.push(m);
+  }
+  PAT.seq.push(n);
+  if (navigator.vibrate) navigator.vibrate(8);
+}
+function patDisegna(p) {
+  const svg = PAT.el; if (!svg) return;
+  svg.querySelector('.pat-linea').setAttribute('points', PAT.seq.map(n => PAT_C(n).join(',')).join(' '));
+  svg.querySelectorAll('[data-n]').forEach(c => c.classList.toggle('on', PAT.seq.includes(+c.dataset.n)));
+  const coda = svg.querySelector('.pat-coda'), u = PAT.seq[PAT.seq.length - 1];
+  if (p && u !== undefined) { const [x, y] = PAT_C(u); coda.setAttribute('x1', x); coda.setAttribute('y1', y); coda.setAttribute('x2', p.x); coda.setAttribute('y2', p.y); coda.style.display = ''; }
+  else coda.style.display = 'none';
+}
+document.addEventListener('pointerdown', e => {
+  const pad = e.target.closest && e.target.closest('#pat'); if (!pad || pad.classList.contains('ferma')) return;
+  e.preventDefault();
+  const svg = pad.querySelector('svg'); PAT.attivo = true; PAT.seq = []; PAT.el = svg;
+  pad.classList.remove('errore'); try { svg.setPointerCapture(e.pointerId); } catch (x) {}
+  const p = patPunto(svg, e); patAggiungi(p.n); patDisegna(p);
+});
+document.addEventListener('pointermove', e => {
+  if (!PAT.attivo) return; e.preventDefault();
+  const p = patPunto(PAT.el, e); patAggiungi(p.n); patDisegna(p);
+}, { passive: false });
+['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, () => {
+  if (!PAT.attivo) return;
+  PAT.attivo = false; patDisegna(null);
+  const seq = PAT.seq.slice(); PAT.seq = [];
+  if (seq.length) setTimeout(() => sequenzaDisegnata(seq), 120); // un attimo per vedere la sequenza completa
+}));
 function apriVoceCred(id) {
   const v = id === 'nuova' ? {} : (S.cred.voci || []).find(x => x.id === id); if (!v) return;
   S.cred = { ...S.cred, apri: id, bozza: Object.fromEntries(CRED_CAMPI.map(([k]) => [k, v[k] || ''])), fatto: '', cambio: null };
@@ -1552,22 +1612,18 @@ function renderCredenziali() {
   const C = S.cred, inAttesa = S.coda.some(q => q.azione === 'credenziali_salva');
   const stato = [C.carico ? 'carico…' : '', C.err, inAttesa ? 'modifiche in invio al backend' : ''].filter(Boolean).join(' · ');
   const lucchetto = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/><circle cx="12" cy="15.5" r="1.3"/></svg>';
+  const fase = credFase(), testoFase = f => ({ sblocca: 'Disegna la sequenza', nuova1: 'Crea la sequenza di sblocco', nuova2: 'Conferma la sequenza', 'cambio-vecchia': 'Disegna la sequenza attuale', 'cambio-nuova1': 'Disegna la nuova sequenza', 'cambio-nuova2': 'Conferma la nuova sequenza' }[f] || '');
+  const avviso = () => C.attesaFino > Date.now() ? 'Troppe sequenze sbagliate: riprova tra 30 secondi.' : C.errPat;
+  const pad = () => `${padSequenza()}<p class="pat-stato${avviso() ? ' errore' : ''}" role="status">${esc(C.lavoro || avviso() || C.msg || (fase === 'nuova1' || fase === 'cambio-nuova1' ? 'Unisci almeno 4 punti senza staccare il dito.' : ''))}</p>`;
   if (!C.key) {
     const nuova = C.letto && !C.blob && !C.err;
     const corpo = !C.letto ? empty(C.carico ? 'Carico la sezione…' : 'Sezione non raggiungibile', C.err || 'Serve la connessione al backend.')
-      : nuova ? `<p class="small m70">Prima apertura: scegli la password che proteggerà questa sezione. Le credenziali vengono cifrate su questo dispositivo con questa password e al backend arriva solo il blocco cifrato.</p>
-        <p class="small cred-avviso"><b>Non è recuperabile:</b> se la dimentichi, le credenziali salvate non si possono più leggere, né qui né dal backend.</p>
-        <label class="lab-f"><span class="kicker">Password della sezione</span><input class="input" id="cred-pw1" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="${esc(C.pw1)}"></label>
-        <label class="lab-f"><span class="kicker">Ripeti la password</span><input class="input" id="cred-pw2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="${esc(C.pw2)}"></label>
-        ${C.errPw ? `<div class="err" role="alert">${esc(C.errPw)}</div>` : ''}
-        <div class="row"><button class="btn btn-primary" data-act="cred-crea" ${C.lavoro ? 'disabled' : ''}>${esc(C.lavoro || 'Crea e apri')}</button></div>`
-      : `<label class="lab-f"><span class="kicker">Password della sezione</span><input class="input" id="cred-pw1" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" value="${esc(C.pw1)}" autofocus></label>
-        ${C.errPw ? `<div class="err" role="alert">${esc(C.errPw)}</div>` : ''}
-        <div class="row"><button class="btn btn-primary" data-act="cred-sblocca" ${C.lavoro ? 'disabled' : ''}>${esc(C.lavoro || 'Sblocca')}</button></div>
-        <p class="small m60">Si richiude da sola dopo 5 minuti senza attività, quando l'app resta in secondo piano o quando cambi pagina.</p>`;
+      : (nuova || fase === 'nuova2') ? `<p class="small m70">Prima apertura: scegli la sequenza che proteggerà questa sezione, come lo sblocco di un telefono Android. Le credenziali vengono cifrate su questo dispositivo con la sequenza e al backend arriva solo il blocco cifrato.</p>
+        <p class="small cred-avviso"><b>Non è recuperabile:</b> se dimentichi la sequenza, le credenziali salvate non si possono più leggere, né qui né dal backend.</p>${pad()}`
+      : `${pad()}<p class="small m60">Si richiude da sola dopo 5 minuti senza attività, quando l'app resta in secondo piano o quando cambi pagina.</p>`;
     return `<div class="ver-h"><div><span class="kicker">Credenziali dell'istituto · sezione protetta</span><h2 class="hd">Credenziali</h2>${stato ? `<span class="small m62">${esc(stato)}</span>` : ''}</div></div>
       <section class="blueprint sec cred-porta" aria-label="Sblocca la sezione">${CORNERS}<div class="cred-lucchetto">${lucchetto}</div>
-        <header class="sec-h"><div><span class="kicker">Accesso protetto</span><h3>${nuova ? 'Crea la password della sezione' : 'Inserisci la password'}</h3></div></header>
+        <header class="sec-h"><div><span class="kicker">Accesso protetto</span><h3>${esc(C.letto ? testoFase(fase) : 'Credenziali')}</h3></div></header>
         <div class="lab-form">${corpo}</div></section>`;
   }
   const q = (C.cerca || '').trim().toLowerCase(), voci = (C.voci || []).slice().sort((a, b) => (a.categoria || '~').localeCompare(b.categoria || '~', 'it') || a.titolo.localeCompare(b.titolo, 'it'));
@@ -1588,14 +1644,12 @@ function renderCredenziali() {
         ${v.url ? `<dt>Indirizzo</dt><dd>${urlSicuro(v.url) ? `<a href="${esc(urlSicuro(v.url))}" target="_blank" rel="noopener noreferrer">${esc(v.url)}</a>` : esc(v.url)}</dd>` : ''}
         ${v.note ? `<dt>Note</dt><dd class="cred-note">${esc(v.note)}</dd>` : ''}</dl>
       ${v.aggiornato ? `<p class="small m60">Ultima modifica: ${esc(dataOra(v.aggiornato))}</p>` : ''}</article>`;
-  const cambio = C.cambio ? `<section class="blueprint sec cred-cambio" aria-label="Cambia password">${CORNERS}
-      <header class="sec-h"><div><span class="kicker">Sezione protetta</span><h3>Cambia la password</h3></div><button class="btn btn-ghost" data-act="cred-cambio-annulla" aria-label="Chiudi">✕</button></header>
-      <div class="lab-griglia">${[['vecchia', 'Password attuale', 'current-password'], ['nuova', 'Nuova password', 'new-password'], ['conferma', 'Ripeti la nuova', 'new-password']].map(([k, n, ac]) => `<label class="lab-f"><span class="kicker">${n}</span><input class="input" type="password" id="cred-c-${k}" autocomplete="${ac}" autocapitalize="off" spellcheck="false" value="${esc(C.cambio[k] || '')}"></label>`).join('')}</div>
-      ${C.cambio.err ? `<div class="err" role="alert">${esc(C.cambio.err)}</div>` : ''}
-      <div class="row"><button class="btn btn-primary" data-act="cred-cambio-salva" ${C.lavoro ? 'disabled' : ''}>${esc(C.lavoro || 'Cambia password')}</button><button class="btn btn-ghost" data-act="cred-cambio-annulla">Annulla</button></div></section>` : '';
+  const cambio = fase.startsWith('cambio') ? `<section class="blueprint sec cred-cambio cred-porta" aria-label="Cambia sequenza">${CORNERS}
+      <header class="sec-h"><div><span class="kicker">Cambia la sequenza</span><h3>${esc(testoFase(fase))}</h3></div><button class="btn btn-ghost" data-act="cred-cambio-annulla" aria-label="Chiudi">✕</button></header>
+      ${pad()}</section>` : '';
   return `<div class="ver-h"><div><span class="kicker">Credenziali dell'istituto · sbloccata</span><h2 class="hd">Credenziali</h2>
-      <span class="small m62">${esc([voci.length + (voci.length === 1 ? ' credenziale' : ' credenziali'), C.fatto === 'pw' ? 'password cambiata' : '', stato].filter(Boolean).join(' · '))}</span></div>
-      <div class="lab-azioni"><button class="btn btn-primary" data-act="cred-nuova">Nuova credenziale</button><button class="btn btn-secondary" data-act="cred-cambio">Cambia password</button><button class="btn btn-ghost" data-act="cred-blocca">${ICON_LUCCHETTO} Blocca</button></div></div>
+      <span class="small m62">${esc([voci.length + (voci.length === 1 ? ' credenziale' : ' credenziali'), C.fatto === 'pw' ? 'sequenza cambiata' : '', stato].filter(Boolean).join(' · '))}</span></div>
+      <div class="lab-azioni"><button class="btn btn-primary" data-act="cred-nuova">Nuova credenziale</button><button class="btn btn-secondary" data-act="cred-cambio">Cambia sequenza</button><button class="btn btn-ghost" data-act="cred-blocca">${ICON_LUCCHETTO} Blocca</button></div></div>
     ${cambio}
     ${voci.length ? `<div class="cred-cerca"><input class="input" id="cred-cerca" type="search" placeholder="Cerca per servizio, categoria, utente, note…" value="${esc(C.cerca || '')}" autocomplete="off" aria-label="Cerca"></div>` : ''}
     ${C.apri === 'nuova' ? `<div class="cred-grid">${form('nuova')}</div>` : ''}
@@ -1826,8 +1880,6 @@ document.addEventListener('click', e => {
     if (el.dataset.conferma !== '1') { el.dataset.conferma = '1'; el.textContent = 'Conferma: elimina il laboratorio e i suoi dati'; return; }
     eliminaLaboratorio(id);
   }
-  else if (a === 'cred-sblocca') sbloccaCredenziali();
-  else if (a === 'cred-crea') creaCassaforte();
   else if (a === 'cred-blocca') { bloccaCredenziali(); render(); }
   else if (a === 'cred-nuova') apriVoceCred('nuova');
   else if (a === 'cred-modifica') apriVoceCred(id);
@@ -1838,9 +1890,8 @@ document.addEventListener('click', e => {
     eliminaVoceCred(id);
   }
   else if (a === 'cred-copia') { const v = (S.cred.voci || []).find(x => x.id === id), k = el.dataset.campo; if (v && v[k]) copiaCred(v[k], 'cred-' + k + '-' + id); }
-  else if (a === 'cred-cambio') { S.cred = { ...S.cred, cambio: { vecchia: '', nuova: '', conferma: '', err: '' }, fatto: '' }; render(); }
-  else if (a === 'cred-cambio-annulla') { S.cred = { ...S.cred, cambio: null }; render(); }
-  else if (a === 'cred-cambio-salva') cambiaPasswordCred();
+  else if (a === 'cred-cambio') { S.cred = { ...S.cred, fase: 'cambio-vecchia', tmp: null, msg: '', errPat: '', fatto: '', apri: '', bozza: null }; render(); scrollTo({ top: 0, behavior: 'smooth' }); }
+  else if (a === 'cred-cambio-annulla') { S.cred = { ...S.cred, fase: '', tmp: null, msg: '', errPat: '' }; render(); }
   else if (a === 'rep-riprova') riprovaReport(el.dataset.data);
   else if (a === 'ver-corretta') {
     const v = ((S.ver.dati && S.ver.dati.verifiche) || []).find(x => x.id === S.verSel) || null, sel = document.querySelector('.ver-i.on');
@@ -1911,8 +1962,6 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'ut-text') { e.preventDefault(); addTicket(); }
   if (e.key === 'Enter' && e.target.id === 'ele-titolo') { e.preventDefault(); registraElenco(); }
-  if (e.key === 'Enter' && (e.target.id === 'cred-pw1' || e.target.id === 'cred-pw2')) { e.preventDefault(); if (S.cred.blob) sbloccaCredenziali(); else creaCassaforte(); }
-  if (e.key === 'Enter' && e.target.id && e.target.id.startsWith('cred-c-')) { e.preventDefault(); cambiaPasswordCred(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && (e.target.dataset.act === 'pickfase' || (e.target.dataset.act === 'pagina' && e.target.tagName === 'LI'))) { e.preventDefault(); e.target.click(); }
   if (e.key === 'Escape' && document.getElementById('ant')) chiudiAnteprima();
   else if (e.key === 'Escape' && S.menu) { S.menu = false; render(); }
@@ -1927,9 +1976,7 @@ document.addEventListener('input', e => {
   else if (t.dataset && t.dataset.labf && S.lab.bozza && t.type !== 'checkbox') S.lab.bozza[t.dataset.labf] = t.value;
   else if (t.dataset && t.dataset.lablab && S.lab.bozzaLab) S.lab.bozzaLab[t.dataset.lablab] = t.value;
   else if (t.dataset && t.dataset.labn && S.lab.nuovo) S.lab.nuovo[t.dataset.labn] = t.value;
-  else if (t.id === 'cred-pw1' || t.id === 'cred-pw2') S.cred[t.id === 'cred-pw1' ? 'pw1' : 'pw2'] = t.value;
   else if (t.id && t.id.startsWith('cred-f-') && S.cred.bozza) S.cred.bozza[t.id.slice(7)] = t.value;
-  else if (t.id && t.id.startsWith('cred-c-') && S.cred.cambio) S.cred.cambio[t.id.slice(7)] = t.value;
   else if (t.id === 'cred-cerca') { S.cred.cerca = t.value; render(); }
   else if (t.id === 'ele-titolo') { S.ele.titolo = t.value; const b = document.querySelector('[data-act="ele-registra"]'); if (b) b.disabled = !(t.value.trim() && Object.values(S.ele.sel).some(l => l && l.length)); }
 });
