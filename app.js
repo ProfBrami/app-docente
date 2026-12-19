@@ -2100,11 +2100,18 @@ addEventListener('pagehide', () => bloccaCredenziali());
 })();
 
 if ('serviceWorker' in navigator && !S.mock) {
-  // Quando una nuova versione del service worker prende il controllo, ricarica una volta per usare i file nuovi.
+  // Quando una nuova versione del service worker prende il controllo, ricarica per usare i file nuovi (al più una volta al
+  // minuto, così un errore non diventa un ciclo). Le versioni nuove si cercano al ritorno in primo piano e ogni ora: sul Mac
+  // l'app resta aperta per giorni e senza il controllo orario non si aggiornerebbe.
   const primoController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (primoController && !sessionStorage.getItem('pd_ricaricata')) { sessionStorage.setItem('pd_ricaricata', '1'); location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    const ultima = Number(sessionStorage.getItem('pd_ricaricata')) || 0;
+    if (primoController && Date.now() - ultima > 60e3) { sessionStorage.setItem('pd_ricaricata', String(Date.now())); location.reload(); }
+  });
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    const cerca = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cerca(); });
+    setInterval(cerca, 3600e3);
   }).catch(() => {});
 }
 

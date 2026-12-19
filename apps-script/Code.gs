@@ -139,12 +139,13 @@ function aggiorna() {
     const agenda = agendaSnap_(extra.agenda, extra.orario);
     fonti.classeviva = statoAgenda_(agenda);
     CacheService.getScriptCache().put('extra', JSON.stringify({ classi: extra.classi || {}, firme: extra.firme || {}, supplenze: extra.supplenze || [] }), CACHE_TTL);
-    puliziaReport_();
+    const prima = P_().getProperties(); // una lettura per le due pulizie (chiavi R_/RC_/RF_ e F_, diverse fra loro)
+    puliziaReport_(prima);
     fonti.posta_scuola = statoPostaScuola_();
     fonti.firme = { ok: true, errore: null, letti: 0 }; // regole fisse: nessuna chiave
-    puliziaFirme_();
+    puliziaFirme_(prima);
     try { eventiDocumenti_(); } catch (err) {} // appuntamenti delle circolari non ancora nel calendario (es. prima dell'autorizzazione)
-    const doc = scadenzeDoc_();
+    const doc = scadenzeDoc_(), props = P_().getProperties(); // dopo pulizie e calendario: valori aggiornati
 
     const snap = {
       meta: { aggiornato: new Date().toISOString(), fonti },
@@ -155,13 +156,13 @@ function aggiorna() {
       documenti: documentiSnap_(),
       gestite: numeriDoc_(),
       promemoria_apple: promemoriaApple_(),
-      report: reportSnap_(),
+      report: reportSnap_(props),
       spesa: spesaSnap_(),
       ricondizionamento: posta.ricondizionamento,
       orientamento: cal.orientamento,
       classi: unisciClassi_(cr.classi, extra.classi),
       firme: firmeSnap_(extra.firme),
-      storico_firme: storicoFirmeSnap_(),
+      storico_firme: storicoFirmeSnap_(props),
       orario: extra.orario || null,
       calendario: CALENDARIO
     };
@@ -179,7 +180,7 @@ function leggiPosta_() {
   const fea = {}; // documento → stato più recente
   const link = linkGmail_(mioAccount_());
 
-  threads.forEach(th => th.getMessages().forEach(m => {
+  GmailApp.getMessagesForThreads(threads).forEach(msgs => msgs.forEach(m => { // una chiamata per tutti i thread
     if (m.isInTrash()) return;
     letti++;
     const from = m.getFrom().toLowerCase(), subj = m.getSubject() || '', body = m.getPlainBody().slice(0, 4000);
@@ -410,19 +411,27 @@ function leggiCalendario_() {
 }
 
 /* ---------- Drive: dati prodotti dalle skill Claude (cartella "Dashboard Docente/dati") ---------- */
+// Cartella dei dati su Drive (null se manca) e file con un certo nome, dal più recente: il connettore Drive non sovrascrive,
+// crea un file nuovo con lo stesso nome (es. agenda.json del sabato), quindi se ce n'è più d'uno vale l'ultimo.
+function cartellaDati_() {
+  const it = DriveApp.getFoldersByName('Dashboard Docente'); if (!it.hasNext()) return null;
+  const sub = it.next().getFoldersByName('dati'); return sub.hasNext() ? sub.next() : null;
+}
+function fileDati_(dir, nome) {
+  const it = dir.getFilesByName(nome), fs = [];
+  while (it.hasNext()) fs.push(it.next());
+  return fs.sort((a, b) => b.getLastUpdated() - a.getLastUpdated());
+}
+function jsonDati_(nome) { // contenuto del file più recente con quel nome, null se non c'è
+  const dir = cartellaDati_(), fs = dir ? fileDati_(dir, nome) : [];
+  return fs.length ? JSON.parse(fs[0].getBlob().getDataAsString()) : null;
+}
 function leggiDatiDrive_() {
-  const out = { letti: 0 };
-  const it = DriveApp.getFoldersByName('Dashboard Docente');
-  if (!it.hasNext()) return out;
-  const sub = it.next().getFoldersByName('dati');
-  if (!sub.hasNext()) return out;
-  const dir = sub.next();
+  const out = { letti: 0 }, dir = cartellaDati_();
+  if (!dir) return out;
   ['firme', 'classi', 'orario', 'supplenze', 'agenda'].forEach(n => {
-    const it = dir.getFilesByName(n + '.json'), fs = [];
-    while (it.hasNext()) fs.push(it.next());
+    const fs = fileDati_(dir, n + '.json');
     if (!fs.length) return;
-    // il task del sabato crea un agenda.json nuovo e cestina il vecchio (il connettore Drive non sovrascrive): se ne restano due, vale il più recente
-    fs.sort((a, b) => b.getLastUpdated() - a.getLastUpdated());
     try { out[n] = JSON.parse(fs[0].getBlob().getDataAsString()); out.letti++; }
     catch (e) { throw new Error(n + '.json non è JSON valido: ' + e.message); }
   });
@@ -514,23 +523,23 @@ function firmeSnap_(daDrive) { // ultimi 3 giorni: firme generate/copiate, sopra
   return Object.keys(out).length ? out : null;
 }
 // Storico delle firme già messe, per classe (S_classe), per la pagina Firme dell'app: solo data, ora, numero di ore e testo finale.
-function storicoFirmeSnap_() {
-  const out = {}, props = P_().getProperties();
+function storicoFirmeSnap_(props) {
+  const out = {}; props = props || P_().getProperties();
   Object.keys(props).filter(k => /^S_[^_]+$/.test(k)).forEach(k => {
     try { out[k.slice(2)] = JSON.parse(props[k]).map(x => ({ data: x.data, ora: x.ora, num: x.num || 1, testo: x.finale, copiata: x.copiata || null })); } catch (err) {}
   });
   return out;
 }
-function puliziaFirme_() {
+function puliziaFirme_(props) {
   const limite = Utilities.formatDate(new Date(Date.now() - 14 * 864e5), TZ, 'yyyy-MM-dd');
-  Object.keys(P_().getProperties()).filter(k => /^F_\d{4}-\d{2}-\d{2}$/.test(k) && k.slice(2) < limite).forEach(k => P_().deleteProperty(k));
+  Object.keys(props || P_().getProperties()).filter(k => /^F_\d{4}-\d{2}-\d{2}$/.test(k) && k.slice(2) < limite).forEach(k => P_().deleteProperty(k));
 }
 function ritoccaSnap_() { // aggiorna firme e classi nello snapshot senza rileggere posta e calendario
   const snap = leggiSnap_(); if (!snap) { aggiorna(); return; }
-  const ex = JSON.parse(CacheService.getScriptCache().get('extra') || '{}'), cr = statoClassroom_();
+  const ex = JSON.parse(CacheService.getScriptCache().get('extra') || '{}'), cr = statoClassroom_(), props = P_().getProperties();
   snap.firme = firmeSnap_(ex.firme);
-  snap.storico_firme = storicoFirmeSnap_();
-  snap.report = reportSnap_();
+  snap.storico_firme = storicoFirmeSnap_(props);
+  snap.report = reportSnap_(props);
   snap.calendario = CALENDARIO;
   snap.spesa = spesaSnap_();
   snap.documenti = documentiSnap_();
@@ -649,17 +658,7 @@ function verificheSnap_() {
 // Alunni per classe da elenchi.json in "Dashboard Docente/dati" su Drive (solo lettura: i nomi non stanno nel repo pubblico).
 // Lo storico degli elenchi registrati sta nelle Script Properties (ELE_0..n, ELE_STATO) e vale su tutti i dispositivi;
 // alla prima lettura vi si importa lo «storico» di elenchi.json (es. Genitori a Colloquio del 10 Novembre).
-function elenchiDrive_() {
-  const it = DriveApp.getFoldersByName('Dashboard Docente');
-  if (!it.hasNext()) return null;
-  const sub = it.next().getFoldersByName('dati');
-  if (!sub.hasNext()) return null;
-  const fit = sub.next().getFilesByName('elenchi.json'), fs = [];
-  while (fit.hasNext()) fs.push(fit.next());
-  if (!fs.length) return null;
-  fs.sort((a, b) => b.getLastUpdated() - a.getLastUpdated());
-  return JSON.parse(fs[0].getBlob().getDataAsString());
-}
+const elenchiDrive_ = () => jsonDati_('elenchi.json');
 const elenchiDriveSicuro_ = () => { try { return elenchiDrive_(); } catch (e) { return null; } };
 function storicoElenchi_(drive) {
   const st = JSON.parse(P_().getProperty('ELE_STATO') || 'null');
@@ -715,17 +714,7 @@ function eliminaElenco_(b) {
 // Mappa delle postazioni, IP e dati dei PC di ogni laboratorio. Alla prima lettura si importa laboratori.json da
 // "Dashboard Docente/dati" su Drive (mai nel repo pubblico: c'è la password di amministratore delle macchine);
 // poi i dati stanno nelle Script Properties (LAB_0..n, LAB_STATO) e le modifiche fatte nell'app valgono su tutti i dispositivi.
-function laboratoriDrive_() {
-  const it = DriveApp.getFoldersByName('Dashboard Docente');
-  if (!it.hasNext()) return null;
-  const sub = it.next().getFoldersByName('dati');
-  if (!sub.hasNext()) return null;
-  const fit = sub.next().getFilesByName('laboratori.json'), fs = [];
-  while (fit.hasNext()) fs.push(fit.next());
-  if (!fs.length) return null;
-  fs.sort((a, b) => b.getLastUpdated() - a.getLastUpdated());
-  return JSON.parse(fs[0].getBlob().getDataAsString());
-}
+const laboratoriDrive_ = () => jsonDati_('laboratori.json');
 function leggiLaboratori_() {
   const st = JSON.parse(P_().getProperty('LAB_STATO') || 'null');
   if (!st) {
@@ -745,10 +734,8 @@ function leggiLaboratori_() {
 // Un laboratorio del file entra una volta sola, se il suo id non c'è ancora; gli id già visti stanno in LAB_IMPORTATI,
 // così un laboratorio eliminato dall'app non ricompare. Il file si rilegge solo quando cambia (LAB_AGGIUNTE_TS).
 function aggiungiLaboratoriDrive_(lista) {
-  const it = DriveApp.getFoldersByName('Dashboard Docente'); if (!it.hasNext()) return false;
-  const sub = it.next().getFoldersByName('dati'); if (!sub.hasNext()) return false;
-  const fit = sub.next().getFilesByName('laboratori-aggiunte.json'), fs = [];
-  while (fit.hasNext()) fs.push(fit.next());
+  const dir = cartellaDati_(); if (!dir) return false;
+  const fs = fileDati_(dir, 'laboratori-aggiunte.json');
   if (!fs.length) return false;
   const ts = String(Math.max(...fs.map(f => f.getLastUpdated().getTime())));
   if (P_().getProperty('LAB_AGGIUNTE_TS') === ts) return false;
@@ -934,42 +921,44 @@ function reportVerificato_(b) {
   P_().setProperty('R_' + b.data, JSON.stringify(r)); ritoccaSnap_();
   return { ok: true };
 }
-function reportSnap_() { // il report più recente con data da oggi in poi
-  const oggi = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  const date = Object.keys(P_().getProperties()).filter(k => /^R_\d{4}-\d{2}-\d{2}$/.test(k) && k.slice(2) >= oggi).map(k => k.slice(2)).sort();
+function reportSnap_(props) { // il report più recente con data da oggi in poi; props: Script Properties già lette (una sola chiamata)
+  const oggi = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), pr = props || P_().getProperties();
+  const date = Object.keys(pr).filter(k => /^R_\d{4}-\d{2}-\d{2}$/.test(k) && k.slice(2) >= oggi).map(k => k.slice(2)).sort();
   const inCorso = (CacheService.getScriptCache().get('RP') || '').split('|')[0];
-  const problema = JSON.parse(P_().getProperty('REP_PROBLEMA') || 'null'), riprova = JSON.parse(P_().getProperty('REP_RIPROVA') || 'null');
-  const chiaveOk = !!P_().getProperty('ANTHROPIC_API_KEY');
+  const problema = JSON.parse(pr.REP_PROBLEMA || 'null'), riprova = JSON.parse(pr.REP_RIPROVA || 'null');
+  const chiaveOk = !!pr.ANTHROPIC_API_KEY;
   if (!date.length) return inCorso || problema || !chiaveOk ? { data: inCorso || (problema && problema.data) || null, inCorso: !!inCorso, classi: {}, problema, chiaveMancante: !chiaveOk } : null;
-  const r = JSON.parse(P_().getProperty('R_' + date[date.length - 1])), out = Object.assign({}, r, { classi: {}, problema, chiaveMancante: !chiaveOk });
-  r.classi.forEach(k => { out.classi[k] = leggiReportClasse_(r.data, k); });
+  const r = JSON.parse(pr['R_' + date[date.length - 1]]), out = Object.assign({}, r, { classi: {}, problema, chiaveMancante: !chiaveOk });
+  r.classi.forEach(k => { out.classi[k] = leggiReportClasse_(r.data, k, pr); });
   if (inCorso && inCorso >= r.data) out.inCorso = inCorso;
   if (riprova && riprova.data === r.data) out.riprova = riprova;
   return out;
 }
-function puliziaReport_() {
+function puliziaReport_(props) {
   const limite = Utilities.formatDate(new Date(Date.now() - 3 * 864e5), TZ, 'yyyy-MM-dd');
-  Object.keys(P_().getProperties()).filter(k => /^(R|RC|RF)_\d{4}-\d{2}-\d{2}/.test(k) && k.replace(/^R[CF]?_/, '').slice(0, 10) < limite).forEach(k => P_().deleteProperty(k));
+  Object.keys(props || P_().getProperties()).filter(k => /^(R|RC|RF)_\d{4}-\d{2}-\d{2}/.test(k) && k.replace(/^R[CF]?_/, '').slice(0, 10) < limite).forEach(k => P_().deleteProperty(k));
 }
 // Il contenuto dei file del report (soluzioni, schemi) supera il limite di 9 KB di una proprietà:
 // si salva a pezzi da 3000 caratteri (al più 9 KB anche con caratteri accentati) in RF_<data>_<classe>_<file>_<pezzo>, il resto della classe in RC_<data>_<classe>.
 function salvaReportClasse_(data, cls, k) {
   const pre = 'RF_' + data + '_' + cls + '_';
   Object.keys(P_().getProperties()).filter(x => x.indexOf(pre) === 0).forEach(x => P_().deleteProperty(x));
-  const copia = Object.assign({}, k);
+  const copia = Object.assign({}, k), pezzi = {};
   if (Array.isArray(k.files)) copia.files = k.files.map((f, i) => {
     const t = String(f.contenuto || ''), n = Math.min(Math.ceil(t.length / 3000), 16), g = Object.assign({}, f, { contenuto: '', pezzi: n });
-    for (let j = 0; j < n; j++) P_().setProperty(pre + i + '_' + j, t.slice(j * 3000, (j + 1) * 3000));
+    for (let j = 0; j < n; j++) pezzi[pre + i + '_' + j] = t.slice(j * 3000, (j + 1) * 3000);
     if (t.length > 48000) g.desc = (g.desc ? g.desc + ' · ' : '') + 'troncato: file troppo lungo';
     return g;
   });
   if (Array.isArray(copia.argomenti)) while (JSON.stringify(copia).length > 8900 && copia.argomenti.some(a => a.voci)) { const a = copia.argomenti.find(x => x.voci); a.voci = ''; } // prima si tolgono i titoli dei più vecchi
-  P_().setProperty('RC_' + data + '_' + cls, JSON.stringify(copia).slice(0, 8900));
+  pezzi['RC_' + data + '_' + cls] = JSON.stringify(copia).slice(0, 8900);
+  P_().setProperties(pezzi); // una sola scrittura per tutti i pezzi
 }
-function leggiReportClasse_(data, cls) {
-  const k = JSON.parse(P_().getProperty('RC_' + data + '_' + cls) || '{}');
+function leggiReportClasse_(data, cls, props) {
+  const leggi = props ? x => props[x] || null : x => P_().getProperty(x);
+  const k = JSON.parse(leggi('RC_' + data + '_' + cls) || '{}');
   if (Array.isArray(k.files)) k.files.forEach((f, i) => {
-    let t = ''; for (let j = 0; j < (f.pezzi || 0); j++) t += P_().getProperty('RF_' + data + '_' + cls + '_' + i + '_' + j) || '';
+    let t = ''; for (let j = 0; j < (f.pezzi || 0); j++) t += leggi('RF_' + data + '_' + cls + '_' + i + '_' + j) || '';
     f.contenuto = t; delete f.pezzi;
   });
   return k;
@@ -1064,7 +1053,12 @@ function codiceCpp_(t, inizioRiga) {
 /* ---------- documenti trascinati nell'app ---------- */
 const DOC_MAX = 20;
 const jobGet_ = id => JSON.parse(P_().getProperty('DJ_' + id) || 'null');
+// Gli invii (DOCS + DJ_id, fino a 20) servono a quattro parti dello snapshot: si leggono una volta sola per esecuzione
+// invece di quattro. Solo per la lettura; si rileggono dopo ogni scrittura (jobSet_, nuovo invio).
+let JOBS_ = null;
+const jobs_ = () => JOBS_ || (JOBS_ = JSON.parse(P_().getProperty('DOCS') || '[]').map(jobGet_).filter(Boolean));
 function jobSet_(j) {
+  JOBS_ = null;
   let s = JSON.stringify(j);
   if (s.length > 8900 && j.analisi) { j.analisi = sfoltisci_(j.analisi, 300); s = JSON.stringify(j); }
   if (s.length > 8900 && j.analisi) { j.analisi = sfoltisci_(j.analisi, 140); s = JSON.stringify(j); }
@@ -1097,7 +1091,7 @@ function riceviDocumenti_(b) {
   jobSet_({ id, creato: new Date().toISOString(), stato: 'in_coda', nota: String(b.nota || '').slice(0, 500), files: caricati });
   const idx = [id, ...JSON.parse(P_().getProperty('DOCS') || '[]')];
   idx.slice(DOC_MAX).forEach(v => P_().deleteProperty('DJ_' + v));
-  P_().setProperty('DOCS', JSON.stringify(idx.slice(0, DOC_MAX)));
+  P_().setProperty('DOCS', JSON.stringify(idx.slice(0, DOC_MAX))); JOBS_ = null;
   pianifica_('elaboraDocumenti', 3000);
   ritoccaSnap_();
   return { ok: true, id };
@@ -1269,7 +1263,7 @@ function eventoCalendario_(pm, c, prima) {
 function promemoriaApple_() {
   const fatti = JSON.parse(P_().getProperty('PM_APPLE') || '[]'), nascoste = JSON.parse(P_().getProperty('H_CIRC') || '[]');
   const oggi = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), out = [];
-  JSON.parse(P_().getProperty('DOCS') || '[]').map(jobGet_).filter(j => j && j.analisi).forEach(j => (j.analisi.circolari || []).forEach((c, i) => {
+  jobs_().filter(j => j.analisi).forEach(j => (j.analisi.circolari || []).forEach((c, i) => {
     if (j.chiuso === 'fatta' || (j.chiuse || {})[i] === 'fatta') return;
     (c.adempimenti || []).forEach((a, k) => {
       const id = 'doc-' + j.id + '-' + i + '-' + k, scadenza = DATA_ISO.test(a.scadenza || '') ? a.scadenza : '';
@@ -1295,7 +1289,7 @@ function senzaDoppioni_(scadenze, doc) {
   return scadenze.filter(s => !pm.some(p => p.d === s.d && String(s.t).indexOf(p.tit) === 0));
 }
 function numeriDoc_() { // numeri delle circolari trascinate (anche già chiuse): la loro notifica in posta non ricompare
-  return Array.from(new Set(JSON.parse(P_().getProperty('DOCS') || '[]').map(jobGet_).filter(j => j && j.analisi)
+  return Array.from(new Set(jobs_().filter(j => j.analisi)
     .flatMap(j => (j.analisi.circolari || []).map(c => (String(c.numero || '').match(/\d+/) || [])[0])).filter(Boolean)));
 }
 function scaricaDocumento_(id) { // solo file prodotti per i documenti trascinati nell'app
@@ -1308,13 +1302,13 @@ function scaricaDocumento_(id) { // solo file prodotti per i documenti trascinat
   return { nome: doc.nome, mime: doc.mime || r.getHeaders()['Content-Type'] || 'application/octet-stream', dati: Utilities.base64Encode(r.getContent()) };
 }
 function documentiSnap_() {
-  return JSON.parse(P_().getProperty('DOCS') || '[]').map(jobGet_).filter(j => j && !j.chiuso).slice(0, 8)
+  return jobs_().filter(j => !j.chiuso).slice(0, 8)
     .map(j => ({ id: j.id, creato: j.creato, stato: j.stato, errore: j.errore || null, files: j.files.map(f => f.nome), analisi: j.analisi || null, chiuse: j.chiuse || {}, calErr: j.calErr || null,
       documenti: (j.documenti || []).map(d => ({ nome: d.nome, file_id: d.file_id, mime: d.mime || '', anteprima: d.anteprima || null, esito: d.esito || null })), noteProduzione: j.noteProduzione || '' }));
 }
 function scadenzeDoc_() { // adempimenti con scadenza dalle circolari analizzate
   const out = [], oggi = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), limite = Utilities.formatDate(new Date(Date.now() + 15 * 864e5), TZ, 'yyyy-MM-dd');
-  JSON.parse(P_().getProperty('DOCS') || '[]').map(jobGet_).filter(j => j && j.analisi).forEach(j => (j.analisi.circolari || []).forEach((c, i) => {
+  jobs_().filter(j => j.analisi).forEach(j => (j.analisi.circolari || []).forEach((c, i) => {
     const circ = (c.numero ? 'Circ. ' + c.numero : c.titolo || '').slice(0, 80), fatta = j.chiuso === 'fatta' || (j.chiuse || {})[i] === 'fatta';
     if (!fatta) (c.adempimenti || []).forEach((a, k) => out.push({ id: 'doc-' + j.id + '-' + i + '-' + k, doc: true, t: a.cosa, d: DATA_ISO.test(a.scadenza) ? a.scadenza : null, src: circ }));
     // promemoria degli appuntamenti: compaiono quando mancano 15 giorni o meno, come gli eventi del calendario
