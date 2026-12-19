@@ -79,6 +79,7 @@ function doGet(e) {
   if (p.verifiche) return json_(verificheSnap_());
   if (p.elenchi) return json_(elenchiSnap_());
   if (p.laboratori) return json_(laboratoriSnap_());
+  if (p.credenziali) return json_(credenzialiSnap_());
   if (p.promemoria) return json_({ promemoria: promemoriaApple_() });
   if (p.richiesta_verifiche) return json_({ richiesta: P_().getProperty('VER_RICHIESTA') || null });
   const snap = p.refresh === '1' ? aggiorna() : (leggiSnap_() || aggiorna());
@@ -115,6 +116,7 @@ function doPost(e) {
     if (b.azione === 'elenco_elimina') return json_(eliminaElenco_(b));
     if (b.azione === 'laboratorio_salva') return json_(salvaLaboratorio_(b));
     if (b.azione === 'laboratorio_elimina') return json_(eliminaLaboratorio_(b));
+    if (b.azione === 'credenziali_salva') return json_(salvaCredenziali_(b));
     if (b.azione === 'aggiorna_verifiche') { const t = new Date().toISOString(); P_().setProperty('VER_RICHIESTA', t); return json_({ ok: true, richiesta: t }); }
     return json_({ errore: 'azione sconosciuta' });
   } catch (err) { return json_({ errore: String(err.message || err).slice(0, 300) }); }
@@ -768,6 +770,38 @@ function eliminaLaboratorio_(b) {
   const id = String(b.id || ''); if (!id) return { errore: 'laboratorio mancante' };
   const lock = LockService.getScriptLock(); lock.waitLock(30000);
   try { const r = leggiLaboratori_(); if (r.errore) return { errore: r.errore }; salvaLaboratori_(r.laboratori.filter(x => x.id !== id)); } finally { lock.releaseLock(); }
+  return { ok: true };
+}
+
+/* ---------- credenziali (pagina «Credenziali» dell'app, sezione protetta) ---------- */
+// Il backend conserva solo il blocco cifrato nel browser (AES-GCM 256, chiave da PBKDF2 sulla password della sezione):
+// non riceve mai né le credenziali in chiaro né la password. Script Properties CRED_0..n e CRED_STATO, uguali su tutti i dispositivi.
+function leggiCredenziali_() {
+  const st = JSON.parse(P_().getProperty('CRED_STATO') || 'null');
+  if (!st) return null;
+  let s = ''; for (let i = 0; i < (st.n || 0); i++) s += P_().getProperty('CRED_' + i) || '';
+  return s ? JSON.parse(s) : null;
+}
+function credenzialiSnap_() {
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try { return { aggiornato: new Date().toISOString(), cassaforte: leggiCredenziali_() }; }
+  finally { lock.releaseLock(); }
+}
+// b: { cassaforte: { v, kdf, iter, sale, iv, ct, aggiornato } }: sostituisce il blocco intero
+function salvaCredenziali_(b) {
+  const c = b.cassaforte || {}, b64 = x => typeof x === 'string' && /^[A-Za-z0-9+/=]+$/.test(x);
+  if (c.v !== 1 || !b64(c.sale) || !b64(c.iv) || !b64(c.ct) || !(c.iter >= 100000)) return { errore: 'blocco credenziali non valido' };
+  const s = JSON.stringify({ v: 1, kdf: String(c.kdf || ''), iter: Number(c.iter), sale: c.sale, iv: c.iv, ct: c.ct, aggiornato: String(c.aggiornato || new Date().toISOString()) });
+  if (s.length > 300000) return { errore: 'credenziali troppo grandi' };
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    const prima = JSON.parse(P_().getProperty('CRED_STATO') || 'null') || { n: 0 };
+    const n = Math.ceil(s.length / 8000), pezzi = {};
+    for (let i = 0; i < n; i++) pezzi['CRED_' + i] = s.slice(i * 8000, (i + 1) * 8000);
+    pezzi.CRED_STATO = JSON.stringify({ n, aggiornato: new Date().toISOString() });
+    P_().setProperties(pezzi);
+    for (let i = n; i < (prima.n || 0); i++) P_().deleteProperty('CRED_' + i);
+  } finally { lock.releaseLock(); }
   return { ok: true };
 }
 

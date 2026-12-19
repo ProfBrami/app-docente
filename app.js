@@ -43,10 +43,11 @@ const CLASSEVIVA_BACHECA = 'https://web.spaggiari.eu/sif/app/default/bacheca_per
 const CLASSEVIVA_COMANDO = 'shortcuts://run-shortcut?name=' + encodeURIComponent('Apri ClasseViva');
 const daClasseviva = i => i.fonte === 'ClasseViva' || i.fonte === 'Segreteria Digitale';
 const claudeLink = t => `href="${(MAC ? 'claude://claude.ai/new?q=' : 'https://claude.ai/new?q=') + encodeURIComponent(t)}"${MAC ? '' : ' target="_blank" rel="noopener"'}`;
-const K = {endpoint:'pd_endpoint',token:'pd_token',last:'pd_last',ut:'pd_ut',note:'pd_note',done:'pd_firme_done',variante:'pd_variante',tema:'pd_tema',mod:'pd_firme_mod',coda:'pd_firme_coda',nascoste:'pd_circ_nascoste',lette:'pd_circ_lette',credito:'pd_credito',verifiche:'pd_verifiche',elenchi:'pd_elenchi',eleSel:'pd_elenchi_sel',docChiuse:'pd_doc_chiuse',pmFatti:'pd_pm_fatti',lab:'pd_laboratori'};
+const K = {endpoint:'pd_endpoint',token:'pd_token',last:'pd_last',ut:'pd_ut',note:'pd_note',done:'pd_firme_done',variante:'pd_variante',tema:'pd_tema',mod:'pd_firme_mod',coda:'pd_firme_coda',nascoste:'pd_circ_nascoste',lette:'pd_circ_lette',credito:'pd_credito',verifiche:'pd_verifiche',elenchi:'pd_elenchi',eleSel:'pd_elenchi_sel',docChiuse:'pd_doc_chiuse',pmFatti:'pd_pm_fatti',lab:'pd_laboratori',cred:'pd_credenziali'};
 
 const CORNERS = '<i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>';
 const ICON_ALERT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>';
+const ICON_LUCCHETTO = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>';
 const ICON_REFRESH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>';
 
 /* ---------- utilità ---------- */
@@ -90,7 +91,9 @@ const S = {
   pagina: '', menu: false, storicoAperte: new Set(), credito: ls.json(K.credito, null), crUsd: '', crData: '',
   ver: { dati: ls.json(K.verifiche, null), carico: false, err: '', at: 0 }, verSel: '', verClasse: '', verCorr: {},
   ele: { dati: ls.json(K.elenchi, null), carico: false, err: '', classe: '', sel: ls.json(K.eleSel, {}), titolo: '' },
-  lab: { dati: ls.json(K.lab, null), carico: false, err: '', sel: '', pc: '', bozza: null, datiLab: false, bozzaLab: null, nuovo: null, mostraPw: false, pdfPw: true, fatto: '' }
+  lab: { dati: ls.json(K.lab, null), carico: false, err: '', sel: '', pc: '', bozza: null, datiLab: false, bozzaLab: null, nuovo: null, mostraPw: false, pdfPw: true, fatto: '' },
+  // credenziali: in memoria solo finché la sezione è sbloccata (chiave non estraibile); sul dispositivo resta solo il blocco cifrato
+  cred: { blob: ls.json(K.cred, null), letto: !!ls.json(K.cred, null), carico: false, err: '', key: null, sale: null, iter: 0, voci: null, pw1: '', pw2: '', errPw: '', lavoro: '', apri: '', bozza: null, cerca: '', cambio: null, fatto: '', tocco: 0, sfondo: 0 }
 };
 // Navigazione: «Oggi» è la schermata iniziale, ogni sezione ha la sua pagina (#firme, #verifiche, …).
 // Sul computer menu laterale, su iPhone/iPad barra in basso con le voci principali e «Menu» per le altre.
@@ -105,6 +108,7 @@ const ICONE = {
   classi: I('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>'),
   verifiche: I('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-4"/>'),
   elenchi: I('<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11"/><rect x="3" y="16.5" width="3.5" height="3.5" rx=".5"/>'),
+  credenziali: I('<rect x="4" y="10.5" width="16" height="10.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/><circle cx="12" cy="15.5" r="1.3"/>'),
   laboratori: I('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/><path d="M7 8h4M7 11h2"/>'),
   incarichi: I('<path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L3 18l3 3 6.2-6.2a4 4 0 0 0 5.3-5.3l-2.5 2.5-2.5-2.5z"/>'),
   note: I('<path d="M5 3h14v12l-6 6H5z"/><path d="M13 21v-6h6"/>'),
@@ -114,7 +118,7 @@ const ICONE = {
 };
 const PAGINE = [
   ['Giornata', [['', 'Oggi'], ['orario', 'Orario'], ['firme', 'Firme'], ['report', 'Report lezioni']]],
-  ['Scuola', [['circolari', 'Circolari'], ['scadenze', 'Scadenze'], ['classi', 'Classi'], ['verifiche', 'Verifiche'], ['elenchi', 'Elenchi alunni']]],
+  ['Scuola', [['circolari', 'Circolari'], ['scadenze', 'Scadenze'], ['classi', 'Classi'], ['verifiche', 'Verifiche'], ['elenchi', 'Elenchi alunni'], ['credenziali', 'Credenziali']]],
   ['Incarichi', [['incarichi', 'Ufficio tecnico e incarichi'], ['laboratori', 'Laboratori'], ['note', 'Note rapide']]],
   ['Sistema', [['spesa', 'Spesa Claude'], ['impostazioni', 'Impostazioni']]]
 ];
@@ -210,6 +214,7 @@ let COPIE = {};
 /* ---------- render ---------- */
 function render() {
   if (S.trascinoFile) return; // durante il trascinamento di un file del report la scheda di origine deve restare nel DOM
+  if (S.pagina !== 'credenziali') bloccaCredenziali(); // uscendo dalla pagina la sezione si richiude
   const root = document.getElementById('app');
   document.documentElement.dataset.theme = S.tema;
   const act = document.activeElement, focusId = act && act.id, sel = act && 'selectionStart' in act ? [act.selectionStart, act.selectionEnd] : null, top = act ? act.scrollTop : 0;
@@ -360,7 +365,7 @@ function renderApp() {
     : p === 'orario' ? secOrario(x, c) : p === 'firme' ? secFirme(x, c) : p === 'report' ? secReport(x, c)
     : p === 'circolari' ? secCircolari(x, c) : p === 'scadenze' ? secScadenze(x, c) : p === 'classi' ? secClassi(x, c)
     : p === 'note' ? secNote(x, c) : p === 'incarichi' ? `<div class="pg-g">${secUT(x, c)}${secRicond(x, c)}${secOrient(x, c)}</div>`
-    : p === 'verifiche' ? renderVerifiche() : p === 'elenchi' ? renderElenchi() : p === 'laboratori' ? renderLaboratori() : p === 'spesa' ? renderSpesa() : renderImpostazioni();
+    : p === 'verifiche' ? renderVerifiche() : p === 'elenchi' ? renderElenchi() : p === 'laboratori' ? renderLaboratori() : p === 'credenziali' ? renderCredenziali() : p === 'spesa' ? renderSpesa() : renderImpostazioni();
   return `<div class="app">${nav}<div class="main">${bar}${avvisi.join('')}<main class="pg pg-${p || 'oggi'}">${pagina}</main></div>${tab}</div>
     <div class="ptr tag tag-accent" id="ptr" aria-hidden="true">Rilascia per aggiornare</div>`;
 }
@@ -919,8 +924,9 @@ function vaiPagina(p) {
   if (p === 'verifiche') caricaVerifiche();
   if (p === 'elenchi') caricaElenchi();
   if (p === 'laboratori') caricaLaboratori();
+  if (p === 'credenziali') caricaCredenziali();
 }
-['hashchange', 'popstate'].forEach(ev => addEventListener(ev, () => { S.pagina = paginaDaHash(); render(); if (S.pagina === 'verifiche') caricaVerifiche(); if (S.pagina === 'elenchi') caricaElenchi(); if (S.pagina === 'laboratori') caricaLaboratori(); }));
+['hashchange', 'popstate'].forEach(ev => addEventListener(ev, () => { S.pagina = paginaDaHash(); render(); if (S.pagina === 'verifiche') caricaVerifiche(); if (S.pagina === 'elenchi') caricaElenchi(); if (S.pagina === 'laboratori') caricaLaboratori(); if (S.pagina === 'credenziali') caricaCredenziali(); }));
 
 /* ---------- pagina Verifiche ---------- */
 // Elenco dal backend (?verifiche=1): compiti di Classroom con "VERIFICA" nel titolo, tutto in maiuscolo. Classroom si rilegge
@@ -1430,6 +1436,172 @@ function copiaFirma(el) {
   accoda({ azione: 'firma', ...req }, q => (q.azione || 'firma') === 'firma' && q.data === req.data && q.ora === req.ora);
 }
 // Coda delle operazioni da inviare al backend (copia firma, firmata, circolare nascosta): sopravvive a offline e riavvii.
+/* ---------- pagina Credenziali (protetta) ---------- */
+// Credenziali utili dell'istituto (posta, piattaforme, router, stampanti…), modificabili e ben leggibili una volta sbloccata.
+// Cifratura nel browser: la password della sezione genera una chiave AES-GCM 256 (PBKDF2-SHA-256, 600.000 iterazioni,
+// sale casuale); al backend arriva solo il blocco cifrato (Script Properties CRED_*, ?credenziali=1, azione credenziali_salva),
+// uguale su tutti i dispositivi. Né il backend né il repo vedono mai le credenziali in chiaro, e la password della sezione
+// non si salva da nessuna parte: se si dimentica, le credenziali non si recuperano.
+// Si richiude da sola dopo 5 minuti senza tocchi, quando l'app resta in secondo piano più di 2 minuti o si cambia pagina.
+const CRED_ITER = 600000, CRED_BLOCCO_MS = 5 * 60e3, CRED_SFONDO_MS = 2 * 60e3, CRED_MOCK = 'pd_credenziali_mock';
+const CRED_CAMPI = [['titolo', 'Servizio / sistema', 'Es. Posta istituzionale, Argo, router Skynet'], ['categoria', 'Categoria', 'Es. Posta, Segreteria, Rete'],
+  ['utente', 'Utente / email', ''], ['password', 'Password', ''], ['url', 'Indirizzo (facoltativo)', 'https://…'], ['note', 'Note', 'Es. a chi è intestata, PIN, domanda di sicurezza…']];
+const b64 = u => btoa(String.fromCharCode(...new Uint8Array(u)));
+const deb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function credChiave(pw, sale, iter) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sale, iterations: iter }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function credCifra(c, voci) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, c.key, new TextEncoder().encode(JSON.stringify({ voci })));
+  return { v: 1, kdf: 'PBKDF2-SHA256', iter: c.iter, sale: b64(c.sale), iv: b64(iv), ct: b64(ct), aggiornato: new Date().toISOString() };
+}
+async function credDecifra(key, blob) {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deb64(blob.iv) }, key, deb64(blob.ct));
+  const j = JSON.parse(new TextDecoder().decode(pt));
+  return Array.isArray(j.voci) ? j.voci : [];
+}
+const credInCoda = () => { const q = S.coda.filter(x => x.azione === 'credenziali_salva').pop(); return q ? q.cassaforte : null; };
+async function caricaCredenziali() {
+  const C = S.cred; if (C.carico || !collegato()) return;
+  if (S.mock) { S.cred = { ...C, blob: ls.json(CRED_MOCK, null), letto: true }; render(); return; }
+  S.cred = { ...C, carico: true, err: '' }; render();
+  try {
+    const r = await fetch(urlDati(false) + '&credenziali=1', { cache: 'no-store', credentials: 'omit', redirect: 'follow' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (!('cassaforte' in j)) throw new Error(j.meta ? 'il backend non gestisce ancora le credenziali: incolla il nuovo Code.gs e pubblica una nuova versione del deployment' : j.errore || 'risposta non valida');
+    const blob = credInCoda() || j.cassaforte; // un salvataggio ancora in coda è più recente di quello del backend
+    let { key, voci } = S.cred;
+    if (key && blob && (!S.cred.blob || blob.ct !== S.cred.blob.ct)) { // modificate da un altro dispositivo mentre questa era aperta
+      try { voci = await credDecifra(key, blob); } catch (e) { key = null; voci = null; } // password cambiata altrove: si richiude
+    }
+    S.cred = { ...S.cred, blob, key, voci, carico: false, letto: true, err: '' };
+    if (blob) ls.set(K.cred, blob); else ls.del(K.cred);
+  } catch (e) { S.cred = { ...S.cred, carico: false, letto: !!S.cred.blob, err: e.message || String(e) }; }
+  render();
+}
+async function sbloccaCredenziali() {
+  const C = S.cred, pw = C.pw1; if (!C.blob || !pw || C.lavoro) return;
+  S.cred = { ...C, lavoro: 'Sblocco…', errPw: '' }; render();
+  try {
+    const key = await credChiave(pw, deb64(C.blob.sale), C.blob.iter || CRED_ITER), voci = await credDecifra(key, C.blob);
+    S.cred = { ...S.cred, key, iter: C.blob.iter || CRED_ITER, sale: deb64(C.blob.sale), voci, pw1: '', pw2: '', lavoro: '', tocco: Date.now() };
+  } catch (e) { S.cred = { ...S.cred, pw1: '', lavoro: '', errPw: 'Password errata.' }; }
+  render();
+}
+async function creaCassaforte() {
+  const C = S.cred; if (C.lavoro) return;
+  if ((C.pw1 || '').length < 8) { S.cred = { ...C, errPw: 'Usa almeno 8 caratteri.' }; render(); return; }
+  if (C.pw1 !== C.pw2) { S.cred = { ...C, errPw: 'Le due password non coincidono.' }; render(); return; }
+  S.cred = { ...C, lavoro: 'Creo la sezione…', errPw: '' }; render();
+  const sale = crypto.getRandomValues(new Uint8Array(16)), key = await credChiave(C.pw1, sale, CRED_ITER);
+  S.cred = { ...S.cred, key, sale, iter: CRED_ITER, voci: [], pw1: '', pw2: '', lavoro: '', tocco: Date.now() };
+  await salvaCassaforte();
+}
+async function salvaCassaforte() {
+  const C = S.cred; if (!C.key) return;
+  const blob = await credCifra(C, C.voci || []);
+  S.cred = { ...S.cred, blob };
+  if (S.mock) ls.set(CRED_MOCK, blob); else ls.set(K.cred, blob);
+  accoda({ azione: 'credenziali_salva', cassaforte: blob }, q => q.azione === 'credenziali_salva');
+  render();
+}
+function bloccaCredenziali() {
+  if (!S.cred.key && !S.cred.bozza && !S.cred.cambio) return false;
+  S.cred = { ...S.cred, key: null, sale: null, voci: null, bozza: null, apri: '', cambio: null, pw1: '', pw2: '', errPw: '', cerca: '' };
+  return true;
+}
+async function cambiaPasswordCred() {
+  const C = S.cred, b = C.cambio || {}; if (!C.key || !C.blob || C.lavoro) return;
+  const err = m => { S.cred = { ...S.cred, cambio: { ...b, err: m } }; render(); };
+  if ((b.nuova || '').length < 8) return err('La nuova password deve avere almeno 8 caratteri.');
+  if (b.nuova !== b.conferma) return err('Le due nuove password non coincidono.');
+  S.cred = { ...C, lavoro: 'Cambio la password…' }; render();
+  try { await credDecifra(await credChiave(b.vecchia || '', deb64(C.blob.sale), C.blob.iter || CRED_ITER), C.blob); }
+  catch (e) { S.cred = { ...S.cred, lavoro: '' }; return err('La password attuale non è giusta.'); }
+  const sale = crypto.getRandomValues(new Uint8Array(16)), key = await credChiave(b.nuova, sale, CRED_ITER);
+  S.cred = { ...S.cred, key, sale, iter: CRED_ITER, cambio: null, lavoro: '', fatto: 'pw' };
+  await salvaCassaforte();
+}
+function apriVoceCred(id) {
+  const v = id === 'nuova' ? {} : (S.cred.voci || []).find(x => x.id === id); if (!v) return;
+  S.cred = { ...S.cred, apri: id, bozza: Object.fromEntries(CRED_CAMPI.map(([k]) => [k, v[k] || ''])), fatto: '', cambio: null };
+  render();
+  const el = document.getElementById('cred-f-titolo'); if (el) { el.focus(); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+}
+function salvaVoceCred() {
+  const C = S.cred, b = C.bozza; if (!C.key || !b) return;
+  if (!String(b.titolo || '').trim()) { const el = document.getElementById('cred-f-titolo'); if (el) el.focus(); return; }
+  const voce = { id: C.apri === 'nuova' ? 'c-' + Date.now().toString(36) : C.apri, aggiornato: new Date().toISOString() };
+  CRED_CAMPI.forEach(([k]) => { voce[k] = k === 'password' ? String(b[k] || '') : String(b[k] || '').trim(); });
+  const voci = (C.voci || []).filter(v => v.id !== voce.id).concat([voce]);
+  S.cred = { ...C, voci, apri: '', bozza: null, fatto: voce.id };
+  salvaCassaforte();
+}
+function eliminaVoceCred(id) {
+  S.cred = { ...S.cred, voci: (S.cred.voci || []).filter(v => v.id !== id), apri: '', bozza: null };
+  salvaCassaforte();
+}
+function copiaCred(testo, chiave) {
+  navigator.clipboard.writeText(testo).then(() => { S.copied = chiave; render(); setTimeout(() => { if (S.copied === chiave) { S.copied = null; render(); } }, 2000); }).catch(() => {});
+}
+const urlSicuro = u => /^https?:\/\//i.test(u) ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? 'https://' + u : '';
+function renderCredenziali() {
+  const C = S.cred, inAttesa = S.coda.some(q => q.azione === 'credenziali_salva');
+  const stato = [C.carico ? 'carico…' : '', C.err, inAttesa ? 'modifiche in invio al backend' : ''].filter(Boolean).join(' · ');
+  const lucchetto = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/><circle cx="12" cy="15.5" r="1.3"/></svg>';
+  if (!C.key) {
+    const nuova = C.letto && !C.blob && !C.err;
+    const corpo = !C.letto ? empty(C.carico ? 'Carico la sezione…' : 'Sezione non raggiungibile', C.err || 'Serve la connessione al backend.')
+      : nuova ? `<p class="small m70">Prima apertura: scegli la password che proteggerà questa sezione. Le credenziali vengono cifrate su questo dispositivo con questa password e al backend arriva solo il blocco cifrato.</p>
+        <p class="small cred-avviso"><b>Non è recuperabile:</b> se la dimentichi, le credenziali salvate non si possono più leggere, né qui né dal backend.</p>
+        <label class="lab-f"><span class="kicker">Password della sezione</span><input class="input" id="cred-pw1" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="${esc(C.pw1)}"></label>
+        <label class="lab-f"><span class="kicker">Ripeti la password</span><input class="input" id="cred-pw2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="${esc(C.pw2)}"></label>
+        ${C.errPw ? `<div class="err" role="alert">${esc(C.errPw)}</div>` : ''}
+        <div class="row"><button class="btn btn-primary" data-act="cred-crea" ${C.lavoro ? 'disabled' : ''}>${esc(C.lavoro || 'Crea e apri')}</button></div>`
+      : `<label class="lab-f"><span class="kicker">Password della sezione</span><input class="input" id="cred-pw1" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" value="${esc(C.pw1)}" autofocus></label>
+        ${C.errPw ? `<div class="err" role="alert">${esc(C.errPw)}</div>` : ''}
+        <div class="row"><button class="btn btn-primary" data-act="cred-sblocca" ${C.lavoro ? 'disabled' : ''}>${esc(C.lavoro || 'Sblocca')}</button></div>
+        <p class="small m60">Si richiude da sola dopo 5 minuti senza attività, quando l'app resta in secondo piano o quando cambi pagina.</p>`;
+    return `<div class="ver-h"><div><span class="kicker">Credenziali dell'istituto · sezione protetta</span><h2 class="hd">Credenziali</h2>${stato ? `<span class="small m62">${esc(stato)}</span>` : ''}</div></div>
+      <section class="blueprint sec cred-porta" aria-label="Sblocca la sezione">${CORNERS}<div class="cred-lucchetto">${lucchetto}</div>
+        <header class="sec-h"><div><span class="kicker">Accesso protetto</span><h3>${nuova ? 'Crea la password della sezione' : 'Inserisci la password'}</h3></div></header>
+        <div class="lab-form">${corpo}</div></section>`;
+  }
+  const q = (C.cerca || '').trim().toLowerCase(), voci = (C.voci || []).slice().sort((a, b) => (a.categoria || '~').localeCompare(b.categoria || '~', 'it') || a.titolo.localeCompare(b.titolo, 'it'));
+  const vis = q ? voci.filter(v => CRED_CAMPI.some(([k]) => k !== 'password' && String(v[k] || '').toLowerCase().includes(q))) : voci;
+  const categorie = [...new Set(voci.map(v => v.categoria).filter(Boolean))];
+  const form = id => { const b = C.bozza; return `<article class="blueprint sec cred-card cred-edit" aria-label="${id === 'nuova' ? 'Nuova credenziale' : 'Modifica credenziale'}">${CORNERS}
+      <header class="sec-h"><div><span class="kicker">${id === 'nuova' ? 'Nuova credenziale' : 'Modifica'}</span><h3>${esc(b.titolo || 'Senza titolo')}</h3></div><button class="btn btn-ghost" data-act="cred-annulla" aria-label="Chiudi">✕</button></header>
+      <div class="lab-form">${CRED_CAMPI.map(([k, nome, ph]) => `<label class="lab-f"><span class="kicker">${nome}</span>${k === 'note'
+        ? `<textarea class="input" rows="3" id="cred-f-${k}" placeholder="${esc(ph)}">${esc(b[k])}</textarea>`
+        : `<input class="input${k === 'password' || k === 'utente' ? ' cred-mono' : ''}" id="cred-f-${k}" value="${esc(b[k])}" placeholder="${esc(ph)}" autocomplete="off" autocapitalize="off" spellcheck="false"${k === 'categoria' ? ' list="cred-cat"' : ''}${k === 'url' ? ' inputmode="url"' : ''}>`}</label>`).join('')}
+      <datalist id="cred-cat">${categorie.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+      <div class="row"><button class="btn btn-primary" data-act="cred-salva">Salva</button><button class="btn btn-ghost" data-act="cred-annulla">Annulla</button></div>
+      ${id !== 'nuova' ? `<div class="row lab-pericolo"><button class="btn btn-ghost ele-del" data-act="cred-elimina" data-id="${esc(id)}">Elimina la credenziale</button></div>` : ''}</article>`; };
+  const riga = (v, k, nome) => v[k] ? `<dt>${nome}</dt><dd><span class="cred-val">${esc(v[k])}</span><button class="btn btn-ghost" data-act="cred-copia" data-id="${esc(v.id)}" data-campo="${k}">${S.copied === 'cred-' + k + '-' + v.id ? 'Copiato ✓' : 'Copia'}</button></dd>` : '';
+  const scheda = v => C.apri === v.id ? form(v.id) : `<article class="blueprint sec cred-card${C.fatto === v.id ? ' cred-fatto' : ''}">${CORNERS}
+      <header class="sec-h"><div>${v.categoria ? `<span class="kicker">${esc(v.categoria)}</span>` : ''}<h3>${esc(v.titolo)}</h3></div><button class="btn btn-secondary" data-act="cred-modifica" data-id="${esc(v.id)}">Modifica</button></header>
+      <dl class="cred-dl">${riga(v, 'utente', 'Utente')}${riga(v, 'password', 'Password')}
+        ${v.url ? `<dt>Indirizzo</dt><dd>${urlSicuro(v.url) ? `<a href="${esc(urlSicuro(v.url))}" target="_blank" rel="noopener noreferrer">${esc(v.url)}</a>` : esc(v.url)}</dd>` : ''}
+        ${v.note ? `<dt>Note</dt><dd class="cred-note">${esc(v.note)}</dd>` : ''}</dl>
+      ${v.aggiornato ? `<p class="small m60">Ultima modifica: ${esc(dataOra(v.aggiornato))}</p>` : ''}</article>`;
+  const cambio = C.cambio ? `<section class="blueprint sec cred-cambio" aria-label="Cambia password">${CORNERS}
+      <header class="sec-h"><div><span class="kicker">Sezione protetta</span><h3>Cambia la password</h3></div><button class="btn btn-ghost" data-act="cred-cambio-annulla" aria-label="Chiudi">✕</button></header>
+      <div class="lab-griglia">${[['vecchia', 'Password attuale', 'current-password'], ['nuova', 'Nuova password', 'new-password'], ['conferma', 'Ripeti la nuova', 'new-password']].map(([k, n, ac]) => `<label class="lab-f"><span class="kicker">${n}</span><input class="input" type="password" id="cred-c-${k}" autocomplete="${ac}" autocapitalize="off" spellcheck="false" value="${esc(C.cambio[k] || '')}"></label>`).join('')}</div>
+      ${C.cambio.err ? `<div class="err" role="alert">${esc(C.cambio.err)}</div>` : ''}
+      <div class="row"><button class="btn btn-primary" data-act="cred-cambio-salva" ${C.lavoro ? 'disabled' : ''}>${esc(C.lavoro || 'Cambia password')}</button><button class="btn btn-ghost" data-act="cred-cambio-annulla">Annulla</button></div></section>` : '';
+  return `<div class="ver-h"><div><span class="kicker">Credenziali dell'istituto · sbloccata</span><h2 class="hd">Credenziali</h2>
+      <span class="small m62">${esc([voci.length + (voci.length === 1 ? ' credenziale' : ' credenziali'), C.fatto === 'pw' ? 'password cambiata' : '', stato].filter(Boolean).join(' · '))}</span></div>
+      <div class="lab-azioni"><button class="btn btn-primary" data-act="cred-nuova">Nuova credenziale</button><button class="btn btn-secondary" data-act="cred-cambio">Cambia password</button><button class="btn btn-ghost" data-act="cred-blocca">${ICON_LUCCHETTO} Blocca</button></div></div>
+    ${cambio}
+    ${voci.length ? `<div class="cred-cerca"><input class="input" id="cred-cerca" type="search" placeholder="Cerca per servizio, categoria, utente, note…" value="${esc(C.cerca || '')}" autocomplete="off" aria-label="Cerca"></div>` : ''}
+    ${C.apri === 'nuova' ? `<div class="cred-grid">${form('nuova')}</div>` : ''}
+    ${vis.length ? `<div class="cred-grid">${vis.map(scheda).join('')}</div>`
+      : `<section class="blueprint sec">${CORNERS}${empty(voci.length ? 'Nessuna credenziale trovata' : 'Nessuna credenziale salvata', voci.length ? 'Prova con un\'altra parola.' : 'Aggiungi la prima con «Nuova credenziale».')}</section>`}`;
+}
 function accoda(op, uguale) {
   if (S.mock) return;
   S.coda = S.coda.filter(q => !uguale(q)).concat([op]); ls.set(K.coda, S.coda);
@@ -1654,6 +1826,21 @@ document.addEventListener('click', e => {
     if (el.dataset.conferma !== '1') { el.dataset.conferma = '1'; el.textContent = 'Conferma: elimina il laboratorio e i suoi dati'; return; }
     eliminaLaboratorio(id);
   }
+  else if (a === 'cred-sblocca') sbloccaCredenziali();
+  else if (a === 'cred-crea') creaCassaforte();
+  else if (a === 'cred-blocca') { bloccaCredenziali(); render(); }
+  else if (a === 'cred-nuova') apriVoceCred('nuova');
+  else if (a === 'cred-modifica') apriVoceCred(id);
+  else if (a === 'cred-salva') salvaVoceCred();
+  else if (a === 'cred-annulla') { S.cred = { ...S.cred, apri: '', bozza: null }; render(); }
+  else if (a === 'cred-elimina') {
+    if (el.dataset.conferma !== '1') { el.dataset.conferma = '1'; el.textContent = 'Conferma: elimina la credenziale'; return; }
+    eliminaVoceCred(id);
+  }
+  else if (a === 'cred-copia') { const v = (S.cred.voci || []).find(x => x.id === id), k = el.dataset.campo; if (v && v[k]) copiaCred(v[k], 'cred-' + k + '-' + id); }
+  else if (a === 'cred-cambio') { S.cred = { ...S.cred, cambio: { vecchia: '', nuova: '', conferma: '', err: '' }, fatto: '' }; render(); }
+  else if (a === 'cred-cambio-annulla') { S.cred = { ...S.cred, cambio: null }; render(); }
+  else if (a === 'cred-cambio-salva') cambiaPasswordCred();
   else if (a === 'rep-riprova') riprovaReport(el.dataset.data);
   else if (a === 'ver-corretta') {
     const v = ((S.ver.dati && S.ver.dati.verifiche) || []).find(x => x.id === S.verSel) || null, sel = document.querySelector('.ver-i.on');
@@ -1724,6 +1911,8 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'ut-text') { e.preventDefault(); addTicket(); }
   if (e.key === 'Enter' && e.target.id === 'ele-titolo') { e.preventDefault(); registraElenco(); }
+  if (e.key === 'Enter' && (e.target.id === 'cred-pw1' || e.target.id === 'cred-pw2')) { e.preventDefault(); if (S.cred.blob) sbloccaCredenziali(); else creaCassaforte(); }
+  if (e.key === 'Enter' && e.target.id && e.target.id.startsWith('cred-c-')) { e.preventDefault(); cambiaPasswordCred(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && (e.target.dataset.act === 'pickfase' || (e.target.dataset.act === 'pagina' && e.target.tagName === 'LI'))) { e.preventDefault(); e.target.click(); }
   if (e.key === 'Escape' && document.getElementById('ant')) chiudiAnteprima();
   else if (e.key === 'Escape' && S.menu) { S.menu = false; render(); }
@@ -1738,6 +1927,10 @@ document.addEventListener('input', e => {
   else if (t.dataset && t.dataset.labf && S.lab.bozza && t.type !== 'checkbox') S.lab.bozza[t.dataset.labf] = t.value;
   else if (t.dataset && t.dataset.lablab && S.lab.bozzaLab) S.lab.bozzaLab[t.dataset.lablab] = t.value;
   else if (t.dataset && t.dataset.labn && S.lab.nuovo) S.lab.nuovo[t.dataset.labn] = t.value;
+  else if (t.id === 'cred-pw1' || t.id === 'cred-pw2') S.cred[t.id === 'cred-pw1' ? 'pw1' : 'pw2'] = t.value;
+  else if (t.id && t.id.startsWith('cred-f-') && S.cred.bozza) S.cred.bozza[t.id.slice(7)] = t.value;
+  else if (t.id && t.id.startsWith('cred-c-') && S.cred.cambio) S.cred.cambio[t.id.slice(7)] = t.value;
+  else if (t.id === 'cred-cerca') { S.cred.cerca = t.value; render(); }
   else if (t.id === 'ele-titolo') { S.ele.titolo = t.value; const b = document.querySelector('[data-act="ele-registra"]'); if (b) b.disabled = !(t.value.trim() && Object.values(S.ele.sel).some(l => l && l.length)); }
 });
 document.addEventListener('change', e => {
@@ -1775,6 +1968,7 @@ function modelloFase() { const n = adesso(), m = n.getHours() * 60 + n.getMinute
 /* ---------- ciclo di vita ---------- */
 if (S.pagina === 'verifiche' || (collegato() && !S.ver.dati)) caricaVerifiche();
 if (S.pagina === 'laboratori') caricaLaboratori();
+if (S.pagina === 'credenziali') caricaCredenziali();
 if (S.pagina === 'elenchi') caricaElenchi(); // anche per il contatore delle verifiche da correggere
 setInterval(() => {
   if (S.setup || !collegato()) return;
@@ -1785,6 +1979,16 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || S.setup || !collegato()) return;
   if (Date.now() - S.lastFetch > 10 * 60e3) carica(); else render();
 });
+
+// Credenziali: chiusura automatica dopo 5 minuti senza attività o 2 minuti in secondo piano.
+['pointerdown', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, () => { if (S.cred.key) S.cred.tocco = Date.now(); }, true));
+setInterval(() => { if (S.cred.key && Date.now() - S.cred.tocco > CRED_BLOCCO_MS) { bloccaCredenziali(); render(); } }, 10e3);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { S.cred.sfondo = Date.now(); return; }
+  if (S.cred.key && S.cred.sfondo && Date.now() - S.cred.sfondo > CRED_SFONDO_MS) { bloccaCredenziali(); render(); }
+  if (S.pagina === 'credenziali') caricaCredenziali();
+});
+addEventListener('pagehide', () => bloccaCredenziali());
 
 /* pull-to-refresh (iPhone/iPad in modalità app) */
 (() => {
