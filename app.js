@@ -450,7 +450,7 @@ function secOrario(x, c) {
   }
   const pend = todayL.filter(l => tm(l.e) > mins);
   const prom = pend.length ? pend.map(l => l.e + ' firma ' + l.cls).join(' · ') + '  (avviso 5 min prima della fine dell\'ora)'
-    : todayL.length ? 'Lezioni di oggi concluse: le firme sono nella sezione 02.' : 'Oggi nessuna ora da firmare. Prossimo giorno: ' + ndLabel + '.';
+    : todayL.length ? 'Lezioni di oggi concluse: le firme sono nella pagina Firme.' : 'Oggi nessuna ora da firmare. Prossimo giorno: ' + ndLabel + '.';
   const tag = M.vigore ? `<span class="tag tag-accent">In vigore dal ${esc(M.vigore)}</span>` : '';
   const leg = [suppInVista && 'Bordo tratteggiato: supplenza a tuo carico.', verInVista && 'Bordo spesso: tua verifica in agenda ClasseViva.'].filter(Boolean);
   if (leg.length) html += `<span class="small m62" style="display:block;margin-top:6px">${leg.join(' ')}</span>`;
@@ -2066,8 +2066,16 @@ caricaPagina(S.pagina);
 setInterval(() => { // ogni 30 secondi: orologio e dati; con l'app in secondo piano non fa nulla (il ritorno in primo piano aggiorna)
   if (S.setup || !collegato() || document.visibilityState !== 'visible') return;
   if (verificheInAttesa()) caricaVerifiche();
-  if (Date.now() - S.lastFetch > 15 * 60e3 || bozzaInArrivo() || reportInArrivo() || documentiInCorso()) carica(); else render();
+  if (Date.now() - S.lastFetch > 15 * 60e3 || bozzaInArrivo() || reportInArrivo() || documentiInCorso()) carica(); else if (!staScrivendo()) render();
 }, 30e3);
+// Mentre si scrive in un campo di testo (un tasto nell'ultimo minuto) il ridisegno periodico, che serve solo all'orologio,
+// aspetta: rifare il campo chiuderebbe la tastiera su iPhone/iPad e azzererebbe l'annulla.
+let ultimoTasto = 0;
+document.addEventListener('input', () => { ultimoTasto = Date.now(); }, true);
+function staScrivendo() {
+  const a = document.activeElement;
+  return Date.now() - ultimoTasto < 60e3 && !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file)$/.test(a.type)));
+}
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || S.setup || !collegato()) return;
   if (Date.now() - S.lastFetch > 10 * 60e3) carica(); else render();
