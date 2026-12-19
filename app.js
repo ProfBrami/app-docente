@@ -1205,7 +1205,14 @@ async function caricaLaboratori() {
 }
 const laboratori = () => ((S.lab.dati && S.lab.dati.laboratori) || []);
 const labCorrente = () => { const l = laboratori(); return l.find(x => x.id === S.lab.sel) || l[0] || null; };
-const postazioni = lab => [lab.docente, ...(lab.file || []).flatMap(f => (f.sx || []).concat(f.dx || []))].filter(Boolean);
+// Due disposizioni: a file con corridoio centrale (Skynet: lab.file + lab.docente) oppure libera (lab.mappa), per i
+// laboratori che non hanno file regolari (Arrakis, Discipline progettuali). Nella mappa libera ogni banco ha posizione e
+// misura su una griglia (x, y, w, h in celle, da 0), i suoi PC affiancati (dir 'h') o in colonna (dir 'v'); doc: banco docente.
+// arredi: porte e altri riferimenti, solo disegnati. La disposizione resta quella del laboratorio: si modificano i dati dei PC.
+const postazioni = lab => lab.mappa ? (lab.mappa.banchi || []).flatMap(b => b.pc || []).filter(Boolean)
+  : [lab.docente, ...(lab.file || []).flatMap(f => (f.sx || []).concat(f.dx || []))].filter(Boolean);
+const pcDocenti = lab => lab.mappa ? (lab.mappa.banchi || []).filter(b => b.doc).flatMap(b => b.pc || []).filter(Boolean) : (lab.docente ? [lab.docente] : []);
+const ipDocenti = lab => { const d = pcDocenti(lab); return d.length ? d.map(p => (d.length > 1 ? p.nome + ' ' : '') + (p.ip || '—')).join(' · ') : '—'; };
 function salvaLaboratorio(lab) {
   lab.aggiornato = new Date().toISOString();
   const j = S.lab.dati = S.lab.dati || { laboratori: [] };
@@ -1260,8 +1267,34 @@ function eliminaLaboratorio(id) {
   accoda({ azione: 'laboratorio_elimina', id }, q => q.azione === 'laboratorio_elimina' && q.id === id);
   S.lab = { ...S.lab, sel: '', pc: '', datiLab: false }; render();
 }
+const pcBtnLab = p => `<button class="lab-pc${p.id === S.lab.pc ? ' on' : ''}${p.internet === false ? ' noint' : ''}" data-act="lab-pc" data-id="${esc(p.id)}" title="${esc((p.nome || '') + ' · ' + (p.ip || 'IP non indicato') + (p.note ? '\n' + p.note : ''))}">
+      <b>${esc(p.nome || '—')}</b><span class="lab-ip">${esc(ottetto(p.ip))}</span>${p.internet === false ? '<span class="lab-tag">no internet</span>' : ''}${p.note ? '<i class="lab-nota" aria-label="ha una nota"></i>' : ''}</button>`;
+function mappaLibera(lab) {
+  const m = lab.mappa, banchi = m.banchi || [];
+  // larghezza minima di una cella perché ogni PC resti leggibile (sui telefoni la mappa scorre di lato)
+  const cellePC = Math.min(...banchi.filter(b => (b.pc || []).length).map(b => b.dir === 'v' ? b.w : b.w / b.pc.length), 9);
+  const pos = o => `grid-column:${o.x + 1}/span ${o.w};grid-row:${o.y + 1}/span ${o.h}`;
+  return `<div class="lab-scorri"><div class="lab-mappa lab-libera" style="--c:${m.col};--r:${m.righe};min-width:${Math.round(m.col * 50 / Math.max(1, cellePC))}px">
+    ${(m.arredi || []).map(a => `<div class="lab-arredo" style="${pos(a)}"><span>${esc(a.nome)}</span></div>`).join('')}
+    ${banchi.map(b => `<div class="lab-banco lab-b${b.dir === 'v' ? 'v' : 'h'}${b.doc ? ' lab-doc' : ''}" style="${pos(b)};--n:${(b.pc || []).length}">${(b.pc || []).map(pcBtnLab).join('')}</div>`).join('')}
+  </div></div>`;
+}
+// «Importa»: aggiunge o aggiorna (stesso id) i laboratori di un file .json { laboratori: [...] }, poi li salva come le
+// modifiche fatte nell'app. Serve per i laboratori preparati fuori dall'app: i dati non passano dal repo pubblico.
+async function importaLaboratori(file) {
+  let lista;
+  try { const j = JSON.parse(await file.text()); lista = Array.isArray(j) ? j : Array.isArray(j.laboratori) ? j.laboratori : [j]; }
+  catch (e) { S.lab = { ...S.lab, info: '', err: 'file non valido: ' + (e.message || e) }; render(); return; }
+  const validi = lista.filter(l => l && l.id && String(l.nome || '').trim() && Array.isArray(l.file) && (l.mappa ? Array.isArray(l.mappa.banchi) : true));
+  if (!validi.length) { S.lab = { ...S.lab, info: '', err: 'nel file non ci sono laboratori validi' }; render(); return; }
+  validi.forEach(l => salvaLaboratorio(l));
+  S.lab = { ...S.lab, sel: validi[0].id, pc: '', datiLab: false, nuovo: null, err: '', info: 'Importati: ' + validi.map(l => l.nome).join(', ') + (validi.length < lista.length ? ` (${lista.length - validi.length} scartati)` : '') };
+  render();
+}
+document.addEventListener('change', e => { if (e.target.id === 'lab-file' && e.target.files && e.target.files[0]) importaLaboratori(e.target.files[0]); });
 const ottetto = ip => { const m = String(ip || '').match(/\.(\d+)$/); return m ? '.' + m[1] : ip || '—'; };
 function mappaLab(lab) {
+  if (lab.mappa) return mappaLibera(lab);
   const pcBtn = p => `<button class="lab-pc${p.id === S.lab.pc ? ' on' : ''}${p.internet === false ? ' noint' : ''}" data-act="lab-pc" data-id="${esc(p.id)}" title="${esc((p.nome || '') + ' · ' + (p.ip || 'IP non indicato') + (p.note ? '\n' + p.note : ''))}">
       <b>${esc(p.nome || '—')}</b><span class="lab-ip">${esc(ottetto(p.ip))}</span>${p.internet === false ? '<span class="lab-tag">no internet</span>' : ''}${p.note ? '<i class="lab-nota" aria-label="ha una nota"></i>' : ''}</button>`;
   const banco = l => l && l.length ? `<div class="lab-banco" style="--n:${l.length}">${l.map(pcBtn).join('')}</div>` : '<div class="lab-vuoto"></div>';
@@ -1278,9 +1311,10 @@ function renderLaboratori() {
   const tabs = labs.length > 1 || L.nuovo ? `<div class="ele-tabs" role="tablist" aria-label="Laboratorio">${labs.map(l => `<button class="ele-tab${lab && l.id === lab.id && !L.nuovo ? ' on' : ''}" role="tab" data-act="lab-sel" data-id="${esc(l.id)}"><b>${esc(l.nome)}</b><span>${postazioni(l).length} postazioni</span></button>`).join('')}</div>` : '';
   const testa = `<div class="ver-h"><div><span class="kicker">Laboratori · mappa delle postazioni e IP</span>
       <h2 class="hd">${lab && !L.nuovo ? 'Laboratorio ' + esc(lab.nome) : 'Laboratori'}</h2>
+      ${L.info ? `<span class="small m62">${esc(L.info)}</span>` : ''}
       ${stato || inAttesa ? `<span class="small m62">${esc([stato, inAttesa ? 'modifiche in invio al backend' : ''].filter(Boolean).join(' · '))}</span>` : ''}</div>
       <div class="lab-azioni">${lab && !L.nuovo ? `<label class="small lab-chk"><input type="checkbox" data-labopt="pdfPw"${L.pdfPw ? ' checked' : ''}> password nel PDF</label><button class="btn btn-primary" data-act="lab-pdf">Esporta PDF</button>` : ''}
-      <button class="btn btn-secondary" data-act="lab-nuovo">Nuovo laboratorio</button><button class="btn btn-ghost" data-act="lab-aggiorna" ${L.carico ? 'disabled' : ''}>Aggiorna</button></div></div>`;
+      <button class="btn btn-secondary" data-act="lab-nuovo">Nuovo laboratorio</button><button class="btn btn-ghost" data-act="lab-importa" title="Aggiunge o aggiorna i laboratori da un file .json">Importa</button><input type="file" id="lab-file" accept=".json,application/json" hidden><button class="btn btn-ghost" data-act="lab-aggiorna" ${L.carico ? 'disabled' : ''}>Aggiorna</button></div></div>`;
 
   if (L.nuovo) {
     const b = L.nuovo, campo = (k, lab, tipo, ph, extra) => `<label class="lab-f"><span class="kicker">${lab}</span><input class="input" type="${tipo}" data-labn="${k}" value="${esc(b[k] ?? '')}" placeholder="${esc(ph)}"${extra || ''}></label>`;
@@ -1294,13 +1328,13 @@ function renderLaboratori() {
   }
   if (!lab) return testa + `<section class="blueprint sec">${CORNERS}${empty(L.carico ? 'Carico i laboratori…' : 'Nessun laboratorio', 'I laboratori si leggono da laboratori.json nella cartella Drive “Dashboard Docente/dati”, oppure creane uno con «Nuovo laboratorio».')}</section>`;
 
-  const tutti = postazioni(lab), alunni = tutti.length - (lab.docente ? 1 : 0);
+  const tutti = postazioni(lab), alunni = tutti.length - pcDocenti(lab).length;
   const conta = l => (lab.file || []).reduce((t, f) => t + (f[l] || []).length, 0);
   let dx;
   const pc = L.pc && tutti.find(p => p.id === L.pc);
   if (pc && L.bozza) {
     const b = L.bozza;
-    dx = `<header class="sec-h"><div><span class="kicker">${pc === lab.docente ? 'Postazione docente' : 'Postazione alunno'}</span><h3>${esc(pc.nome)}</h3></div><button class="btn btn-ghost" data-act="lab-chiudi" aria-label="Chiudi">✕</button></header>
+    dx = `<header class="sec-h"><div><span class="kicker">${pcDocenti(lab).includes(pc) ? 'Postazione docente' : 'Postazione alunno'}</span><h3>${esc(pc.nome)}</h3></div><button class="btn btn-ghost" data-act="lab-chiudi" aria-label="Chiudi">✕</button></header>
       <div class="lab-form">${LAB_CAMPI.map(([k, nome, ph]) => `<label class="lab-f"><span class="kicker">${nome}</span>${k === 'note'
         ? `<textarea class="input" rows="3" data-labf="${k}" placeholder="${esc(ph)}">${esc(b[k])}</textarea>`
         : `<input class="input" data-labf="${k}" value="${esc(b[k])}" placeholder="${esc(ph)}" autocomplete="off"${k === 'ip' || k === 'mac' ? ' inputmode="text" spellcheck="false"' : ''}>`}</label>`).join('')}
@@ -1318,8 +1352,8 @@ function renderLaboratori() {
     const noint = tutti.filter(p => p.internet === false), note = tutti.filter(p => p.note);
     dx = `<header class="sec-h"><div><span class="kicker">Laboratorio</span><h3>${esc(lab.nome)}</h3></div><button class="btn btn-secondary" data-act="lab-dati">Modifica</button></header>
       <dl class="lab-dl">
-        <dt>PC docente</dt><dd>${lab.docente ? esc(lab.docente.ip || '—') : '—'}</dd>
-        <dt>PC alunni</dt><dd>${alunni} · ${conta('sx')} a sinistra, ${conta('dx')} a destra, ${(lab.file || []).length} file</dd>
+        <dt>PC docente</dt><dd>${esc(ipDocenti(lab))}</dd>
+        <dt>PC alunni</dt><dd>${lab.mappa ? alunni : `${alunni} · ${conta('sx')} a sinistra, ${conta('dx')} a destra, ${(lab.file || []).length} file`}</dd>
         <dt>Password amministratore</dt><dd>${lab.password ? `<span class="lab-pw">${L.mostraPw ? esc(lab.password) : '••••••••'}</span> <button class="btn btn-ghost" data-act="lab-pw">${L.mostraPw ? 'Nascondi' : 'Mostra'}</button> <button class="btn btn-ghost" data-act="lab-pw-copia">${S.copied === 'lab-pw' ? 'Copiata' : 'Copia'}</button>` : '<span class="m60">non indicata</span>'}</dd>
         ${noint.length ? `<dt>Senza internet</dt><dd>${noint.map(p => esc(p.nome)).join(', ')}</dd>` : ''}
         ${lab.note ? `<dt>Note</dt><dd>${esc(lab.note)}</dd>` : ''}
@@ -1345,25 +1379,47 @@ function pdfLaboratorio(lab, conPassword) {
   let y = H - M;
   testo('IIS “F. Ciusa” · Nuoro · Laboratorio di Informatica', M, y, 'F1', 9.5, '0.4 0.4 0.4'); y -= 26;
   testo('Laboratorio ' + lab.nome, M, y, 'F2', 22); 
-  const tutti = postazioni(lab), alunni = tutti.length - (lab.docente ? 1 : 0);
-  testo(alunni + ' PC alunni · PC docente ' + (lab.docente && lab.docente.ip || '—'), W - M, y + 2, 'F1', 10.5, '0.3 0.3 0.3', 'r'); y -= 16;
+  const tutti = postazioni(lab), alunni = tutti.length - pcDocenti(lab).length;
+  const riepilogo = alunni + ' PC alunni · ' + (pcDocenti(lab).length > 1 ? 'docenti ' : 'PC docente ') + ipDocenti(lab);
+  if (larghezza('Laboratorio ' + lab.nome, 22, true) + larghezza(riepilogo, 10.5) + 16 < W - 2 * M) { testo(riepilogo, W - M, y + 2, 'F1', 10.5, '0.3 0.3 0.3', 'r'); y -= 16; }
+  else { y -= 16; testo(riepilogo, M, y, 'F1', 10.5, '0.3 0.3 0.3'); y -= 14; }
   if (conPassword && lab.password) { testo('Password amministratore di tutte le macchine: ', M, y, 'F1', 10.5, '0.25 0.25 0.25'); testo(lab.password, M + larghezza('Password amministratore di tutte le macchine: ', 10.5) + 6, y, 'F2', 10.5); y -= 14; }
   if (lab.note) { testo(tagliato(lab.note, W - 2 * M, 9.5), M, y, 'F1', 9.5, '0.3 0.3 0.3'); y -= 13; }
   linea(M, y, W - M, y, '0.75 0.75 0.75', 0.6); y -= 14;
 
-  // geometria: due lati e il corridoio; altezza delle file adattata a quante ce ne sono
-  const file = lab.file || [], nf = file.length, corr = 52, lato = (W - 2 * M - corr) / 2, xs = M, xd = M + lato + corr, xc = M + lato + corr / 2;
-  const maxPC = Math.max(1, ...file.map(f => Math.max((f.sx || []).length, (f.dx || []).length)));
-  const piede = 120, hTesta = 58, gap = 14, hFila = Math.min(92, (y - piede - hTesta - 20 - gap * nf) / Math.max(1, nf));
   const posto = (p, x, yy, w, h) => {
     const noint = p.internet === false;
     if (noint) ops.push(`0.98 0.92 0.9 rg ${(x + 1).toFixed(2)} ${(yy + 1).toFixed(2)} ${(w - 2).toFixed(2)} ${(h - 2).toFixed(2)} re f`);
     testo(tagliato(p.nome || '—', w - 10, 10), x + 6, yy + h - 14, 'F2', 10, '0.2 0.2 0.2');
-    const ott = ottetto(p.ip), sz = Math.min(24, h * 0.32);
+    const ott = ottetto(p.ip), sz = Math.min(24, h * 0.32, (w - 6) / Math.max(1, larghezza(ott, 1, true)));
     testo(ott, x + w / 2, yy + h / 2 - sz * 0.3, 'F2', sz, '0 0 0', 'c');
     testo(tagliato(p.ip || 'IP non indicato', w - 8, 8), x + w / 2, yy + 8 + (noint ? 10 : 0), 'F1', 8, '0.35 0.35 0.35', 'c');
     if (noint) testo('NO INTERNET', x + w / 2, yy + 6, 'F2', 7, '0.75 0.15 0.1', 'c');
   };
+  if (lab.mappa) { // mappa libera: la griglia del laboratorio scalata sulla pagina, come nella piantina
+    const m = lab.mappa, cw = (W - 2 * M) / m.col, rh = Math.min(30, (y - 150) / m.righe), g = 2.5, y0 = y;
+    rett(M - 6, y0 - m.righe * rh - 6, W - 2 * M + 12, m.righe * rh + 12, '0.55 0.55 0.55', null, 0.8);
+    (m.arredi || []).forEach(a => {
+      const x = M + a.x * cw + g, yy = y0 - (a.y + a.h) * rh + g, w = a.w * cw - 2 * g, h = a.h * rh - 2 * g;
+      ops.push(`0.6 0.6 0.6 RG 0.8 w [3 3] 0 d ${x.toFixed(2)} ${yy.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S [] 0 d`);
+      const parole = a.nome.toUpperCase().split(/\s+/); // una parola per riga: le porte sono strette
+      parole.forEach((t, i) => testo(tagliato(t, w - 4, 7), x + w / 2, yy + h / 2 + (parole.length - 1) * 4.5 - i * 9 - 2.5, 'F2', 7, '0.45 0.45 0.45', 'c'));
+    });
+    (m.banchi || []).forEach(b => {
+      const l = b.pc || [], x = M + b.x * cw + g, yy = y0 - (b.y + b.h) * rh + g, w = b.w * cw - 2 * g, h = b.h * rh - 2 * g;
+      rett(x, yy, w, h, b.doc ? '0.1 0.3 0.6' : '0.15 0.15 0.15', b.doc ? '0.93 0.96 1' : null, b.doc ? 1.4 : 1.2);
+      l.forEach((p, i) => {
+        if (b.dir === 'v') { const ph = h / l.length, py = yy + h - (i + 1) * ph; if (i) linea(x + 4, py + ph, x + w - 4, py + ph, '0.4 0.4 0.4', 0.8); posto(p, x, py, w, ph); }
+        else { const pw = w / l.length; if (i) linea(x + i * pw, yy + 4, x + i * pw, yy + h - 4, '0.4 0.4 0.4', 0.8); posto(p, x + i * pw, yy, pw, h); }
+      });
+    });
+    y = y0 - m.righe * rh - 26;
+    return pdfChiudi(lab, ops, tutti, y, testo, linea, tagliato, W, H, M);
+  }
+  // geometria: due lati e il corridoio; altezza delle file adattata a quante ce ne sono
+  const file = lab.file || [], nf = file.length, corr = 52, lato = (W - 2 * M - corr) / 2, xs = M, xd = M + lato + corr, xc = M + lato + corr / 2;
+  const maxPC = Math.max(1, ...file.map(f => Math.max((f.sx || []).length, (f.dx || []).length)));
+  const piede = 120, hTesta = 58, gap = 14, hFila = Math.min(92, (y - piede - hTesta - 20 - gap * nf) / Math.max(1, nf));
   const banco = (l, x, yy, h) => { // i banchi più corti stanno contro il corridoio
     if (!l || !l.length) return;
     const w = lato * l.length / maxPC, xx = x === xd ? x : x + lato - w, pw = w / l.length;
@@ -1387,6 +1443,10 @@ function pdfLaboratorio(lab, conPassword) {
   testo('Sinistra · ' + file.reduce((t, f) => t + (f.sx || []).length, 0) + ' PC', xs, y - 2, 'F1', 8.5, '0.45 0.45 0.45');
   testo('Destra · ' + file.reduce((t, f) => t + (f.dx || []).length, 0) + ' PC', W - M, y - 2, 'F1', 8.5, '0.45 0.45 0.45', 'r');
   y -= 22;
+  return pdfChiudi(lab, ops, tutti, y, testo, linea, tagliato, W, H, M);
+}
+// Note sulle postazioni (quante ne entrano), piè di pagina e file PDF: uguali per le due disposizioni.
+function pdfChiudi(lab, ops, tutti, y, testo, linea, tagliato, W, H, M) {
   // note sulle postazioni (quante ne entrano)
   const note = tutti.filter(p => p.note || p.mac || p.inventario || p.modello);
   if (note.length) {
@@ -1645,6 +1705,7 @@ document.addEventListener('click', e => {
   else if (a === 'lab-salva-lab') salvaDatiLab();
   else if (a === 'lab-pw') { S.lab.mostraPw = !S.lab.mostraPw; render(); }
   else if (a === 'lab-pw-copia') { const l = labCorrente(); if (l && l.password) navigator.clipboard.writeText(l.password).then(() => { S.copied = 'lab-pw'; render(); setTimeout(() => { if (S.copied === 'lab-pw') { S.copied = null; render(); } }, 2000); }).catch(() => {}); }
+  else if (a === 'lab-importa') { const f = document.getElementById('lab-file'); if (f) f.click(); }
   else if (a === 'lab-pdf') { const l = labCorrente(); if (l) salvaFile('Laboratorio ' + l.nome.replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' - mappa postazioni.pdf', pdfLaboratorio(l, S.lab.pdfPw)); }
   else if (a === 'lab-aggiorna') caricaLaboratori();
   else if (a === 'lab-nuovo') { S.lab = { ...S.lab, nuovo: { nome: '', file: 6, sx: 2, dx: 2, ip: '' }, pc: '', datiLab: false }; render(); }
