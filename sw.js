@@ -1,12 +1,15 @@
 // Service worker Dashboard Docente.
-// Shell: network-first senza cache HTTP (online c'è sempre l'ultima versione), cache solo come riserva offline.
-// Dati dall'endpoint Apps Script: network-first con fallback all'ultimo JSON valido (header X-Dashboard-Cache: 1).
+// Shell: network-first senza cache HTTP (online c'è sempre l'ultima versione), cache come riserva offline e quando la rete
+// è lenta: dopo 4 secondi senza risposta si apre la copia salvata (la risposta di rete, se arriva, aggiorna la cache).
+// Dati dall'endpoint Apps Script: network-first con fallback all'ultimo JSON valido (header X-Dashboard-Cache: 1);
+// si salva solo lo snapshot principale (non verifiche, elenchi, laboratori, credenziali né i file scaricati).
 // Font Google: cache-first.
-const VERSION = 'v37';
+const VERSION = 'v38';
 const SHELL = 'shell-' + VERSION, DATA = 'data-v1', FONTS = 'fonts-v1';
 const FILES = ['./', './index.html', './app.js', './app.css', './industry-styles.css', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
-const SNAP = 'ultimo-snapshot';
+const SNAP = 'ultimo-snapshot', RETE_LENTA_MS = 4000;
+const ALTRI_DATI = ['file', 'verifiche', 'elenchi', 'laboratori', 'credenziali', 'promemoria', 'richiesta_verifiche'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
@@ -28,18 +31,22 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin || url.pathname.includes('/dev/')) return;
 
   const key = e.request.mode === 'navigate' ? './index.html' : e.request;
-  e.respondWith(caches.open(SHELL).then(c =>
-    fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) // le richieste 'navigate' non accettano opzioni: si usa l'URL
-      .then(r => { if (r.ok && !r.redirected) c.put(key, r.clone()); return r; })
-      .catch(() => c.match(key, { ignoreSearch: true }).then(hit => hit || Response.error()))
-  ));
+  e.respondWith(caches.open(SHELL).then(c => {
+    const riserva = () => c.match(key, { ignoreSearch: true });
+    const rete = fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) // le richieste 'navigate' non accettano opzioni: si usa l'URL
+      .then(r => { if (r.ok && !r.redirected) c.put(key, r.clone()); return r; });
+    const lenta = new Promise(ok => setTimeout(ok, RETE_LENTA_MS));
+    return Promise.race([rete, lenta])
+      .then(r => r || riserva().then(hit => hit || rete))
+      .catch(() => riserva().then(hit => hit || Response.error()));
+  }));
 });
 
 async function dati(req) {
   const c = await caches.open(DATA);
   try {
     const r = await fetch(req);
-    if (r.ok) {
+    if (r.ok && !ALTRI_DATI.some(p => new URL(req.url).searchParams.has(p))) {
       // salva solo snapshot validi (non le risposte {errore: …})
       r.clone().json().then(j => {
         if (j && j.meta && !j.errore) c.put(SNAP, new Response(JSON.stringify(j), { headers: { 'Content-Type': 'application/json' } }));
