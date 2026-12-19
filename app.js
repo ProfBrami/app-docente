@@ -1724,15 +1724,19 @@ function accoda(op, uguale) {
 async function svuotaCoda() {
   if (S.mock || !S.coda.length || svuotaCoda._in) return;
   svuotaCoda._in = true;
-  const ep = ls.get(K.endpoint, ''), tk = ls.get(K.token, ''), resto = [];
-  for (const q of S.coda) {
+  const ep = ls.get(K.endpoint, ''), tk = ls.get(K.token, ''), invio = S.coda.slice(), resto = [];
+  for (const q of invio) {
     try {
       const r = await fetch(ep, { method: 'POST', body: JSON.stringify({ azione: 'firma', ...q, token: tk }), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', redirect: 'follow' });
       const j = await r.json();
       if (j.errore) resto.push(q);
     } catch (e) { resto.push(q); }
   }
-  S.coda = resto; ls.set(K.coda, resto); svuotaCoda._in = false; render();
+  // durante l'invio possono arrivare nuove operazioni (es. due laboratori importati insieme): restano in coda, e una
+  // fallita che nel frattempo è stata sostituita da una più recente non si rimanda
+  const nuove = S.coda.filter(q => !invio.includes(q));
+  S.coda = resto.filter(q => S.coda.includes(q)).concat(nuove); ls.set(K.coda, S.coda); svuotaCoda._in = false; render();
+  if (nuove.length) svuotaCoda();
 }
 // Dopo l'orario di pronto di ogni bozza ricarica i dati a +1, +3, +6 e +10 minuti finché non arriva.
 // Dalle 15:00, finché il report non è pronto (o mentre un «Riprova» è in corso), rilegge lo snapshot ogni 3 minuti:
