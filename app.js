@@ -1275,12 +1275,22 @@ function eliminaLaboratorio(id) {
 }
 const pcBtnLab = p => `<button class="lab-pc${p.id === S.lab.pc ? ' on' : ''}${p.internet === false ? ' noint' : ''}" data-act="lab-pc" data-id="${esc(p.id)}" title="${esc((p.nome || '') + ' · ' + (p.ip || 'IP non indicato') + (p.note ? '\n' + p.note : ''))}">
       <b>${esc(p.nome || '—')}</b><span class="lab-ip">${esc(ottetto(p.ip))}</span>${p.internet === false ? '<span class="lab-tag">no internet</span>' : ''}${p.note ? '<i class="lab-nota" aria-label="ha una nota"></i>' : ''}</button>`;
+// Una piantina più larga che alta si mostra ruotata di 90° in senso antiorario (la fila in alto va a sinistra), così la
+// mappa sta in verticale e non serve scorrere di lato; i dati restano quelli salvati. Altezza minima di un PC in righe:
+// sotto 2 righe le righe si allargano perché nome e IP restino leggibili.
+function mappaVista(m) {
+  if (!(m.col > m.righe)) return m;
+  const ruota = o => ({ ...o, x: o.y, y: m.col - o.x - o.w, w: o.h, h: o.w });
+  return { ...m, col: m.righe, righe: m.col, arredi: (m.arredi || []).map(ruota),
+    banchi: (m.banchi || []).map(b => ({ ...ruota(b), dir: b.dir === 'v' ? 'h' : 'v', pc: b.dir === 'v' ? b.pc : (b.pc || []).slice().reverse() })) };
+}
+const altezzaPC = m => Math.min(...(m.banchi || []).filter(b => (b.pc || []).length).map(b => b.dir === 'v' ? b.h / b.pc.length : b.h), 9);
 function mappaLibera(lab) {
-  const m = lab.mappa, banchi = m.banchi || [];
+  const m = mappaVista(lab.mappa), banchi = m.banchi || [];
   // larghezza minima di una cella perché ogni PC resti leggibile (sui telefoni la mappa scorre di lato)
   const cellePC = Math.min(...banchi.filter(b => (b.pc || []).length).map(b => b.dir === 'v' ? b.w : b.w / b.pc.length), 9);
   const pos = o => `grid-column:${o.x + 1}/span ${o.w};grid-row:${o.y + 1}/span ${o.h}`;
-  return `<div class="lab-scorri"><div class="lab-mappa lab-libera" style="--c:${m.col};--r:${m.righe};min-width:${Math.round(m.col * 50 / Math.max(1, cellePC))}px">
+  return `<div class="lab-scorri"><div class="lab-mappa lab-libera" style="--c:${m.col};--r:${m.righe};--rh:${altezzaPC(m) < 2 ? 56 : 34}px;min-width:${Math.round(m.col * 50 / Math.max(1, cellePC))}px">
     ${(m.arredi || []).map(a => `<div class="lab-arredo" style="${pos(a)}"><span>${esc(a.nome)}</span></div>`).join('')}
     ${banchi.map(b => `<div class="lab-banco lab-b${b.dir === 'v' ? 'v' : 'h'}${b.doc ? ' lab-doc' : ''}" style="${pos(b)};--n:${(b.pc || []).length}">${(b.pc || []).map(pcBtnLab).join('')}</div>`).join('')}
   </div></div>`;
@@ -1403,7 +1413,7 @@ function pdfLaboratorio(lab, conPassword) {
     if (noint) testo('NO INTERNET', x + w / 2, yy + 6, 'F2', 7, '0.75 0.15 0.1', 'c');
   };
   if (lab.mappa) { // mappa libera: la griglia del laboratorio scalata sulla pagina, come nella piantina
-    const m = lab.mappa, cw = (W - 2 * M) / m.col, rh = Math.min(30, (y - 150) / m.righe), g = 2.5, y0 = y;
+    const m = mappaVista(lab.mappa), cw = (W - 2 * M) / m.col, rh = Math.min(altezzaPC(m) < 2 ? 60 : 30, (y - 150) / m.righe), g = 2.5, y0 = y;
     rett(M - 6, y0 - m.righe * rh - 6, W - 2 * M + 12, m.righe * rh + 12, '0.55 0.55 0.55', null, 0.8);
     (m.arredi || []).forEach(a => {
       const x = M + a.x * cw + g, yy = y0 - (a.y + a.h) * rh + g, w = a.w * cw - 2 * g, h = a.h * rh - 2 * g;

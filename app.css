@@ -309,7 +309,7 @@ textarea.note{min-height:150px;resize:vertical;font-size:14px;line-height:1.5}
 .lab-piede .lab-lato:last-child{justify-content:flex-end}
 /* mappa libera (Arrakis, Discipline progettuali): banchi posizionati su una griglia come nella piantina */
 .lab-scorri{overflow-x:auto;-webkit-overflow-scrolling:touch}
-.lab-libera{display:grid;grid-template-columns:repeat(var(--c),minmax(0,1fr));grid-template-rows:repeat(var(--r),34px);gap:6px}
+.lab-libera{display:grid;grid-template-columns:repeat(var(--c),minmax(0,1fr));grid-template-rows:repeat(var(--r),var(--rh,34px));gap:6px}
 .lab-libera .lab-banco{width:auto}
 .lab-libera .lab-pc{min-height:0;padding:5px 3px 6px;justify-content:center}
 .lab-libera .lab-ip{font-size:18px}
