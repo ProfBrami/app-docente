@@ -15,16 +15,6 @@ const CMD = {
   report: 'Prepara le lezioni del prossimo giorno di scuola e aggiorna il Report lezioni (skill prepara-lezioni).',
   circolari: 'Controlla le nuove circolari in posta/ClasseViva e gestiscile con la skill gestione-circolari-ciusa.'
 };
-const FASI = [
-  {id:'mattina',nome:'Mattina',range:'06:00 – 13:55',desc:'Orario e lezioni'},
-  {id:'pomeriggio',nome:'Pomeriggio',range:'14:00 – 19:54',desc:'Firme registro'},
-  {id:'sera',nome:'Sera',range:'dalle 19:55',desc:'Report lezioni di domani'}
-];
-const ORDINI = {
-  mattina:['orario','firme','circolari','scadenze','classi','report','ricond','orient','ut','note'],
-  pomeriggio:['firme','circolari','scadenze','orario','report','classi','ricond','orient','ut','note'],
-  sera:['report','orario','circolari','scadenze','firme','classi','ricond','orient','ut','note']
-};
 const NUM = {orario:'01',firme:'02',report:'03',circolari:'04',scadenze:'05',classi:'06',ricond:'07',orient:'08',ut:'09',note:'10'};
 const FONTI = [['gmail','Gmail'],['posta_scuola','Posta scuola'],['classroom','Classroom'],['calendar','Calendar'],['classeviva','ClasseViva']];
 const STATI = ['Aperta','In corso','Chiusa'];
@@ -43,7 +33,7 @@ const CLASSEVIVA_BACHECA = 'https://web.spaggiari.eu/sif/app/default/bacheca_per
 const CLASSEVIVA_COMANDO = 'shortcuts://run-shortcut?name=' + encodeURIComponent('Apri ClasseViva');
 const daClasseviva = i => i.fonte === 'ClasseViva' || i.fonte === 'Segreteria Digitale';
 const claudeLink = t => `href="${(MAC ? 'claude://claude.ai/new?q=' : 'https://claude.ai/new?q=') + encodeURIComponent(t)}"${MAC ? '' : ' target="_blank" rel="noopener"'}`;
-const K = {endpoint:'pd_endpoint',token:'pd_token',last:'pd_last',ut:'pd_ut',note:'pd_note',done:'pd_firme_done',variante:'pd_variante',tema:'pd_tema',mod:'pd_firme_mod',coda:'pd_firme_coda',nascoste:'pd_circ_nascoste',lette:'pd_circ_lette',credito:'pd_credito',verifiche:'pd_verifiche',elenchi:'pd_elenchi',eleSel:'pd_elenchi_sel',docChiuse:'pd_doc_chiuse',pmFatti:'pd_pm_fatti',lab:'pd_laboratori',cred:'pd_credenziali'};
+const K = {endpoint:'pd_endpoint',token:'pd_token',last:'pd_last',ut:'pd_ut',note:'pd_note',done:'pd_firme_done',tema:'pd_tema',mod:'pd_firme_mod',coda:'pd_firme_coda',nascoste:'pd_circ_nascoste',lette:'pd_circ_lette',credito:'pd_credito',verifiche:'pd_verifiche',elenchi:'pd_elenchi',eleSel:'pd_elenchi_sel',docChiuse:'pd_doc_chiuse',pmFatti:'pd_pm_fatti',lab:'pd_laboratori',cred:'pd_credenziali'};
 
 const CORNERS = '<i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>';
 const ICON_ALERT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>';
@@ -84,10 +74,10 @@ function adesso() {
 const S = {
   data: null, loading: false, refreshing: false, error: null, lastFetch: 0, offline: false, cachedAt: null,
   mock: LOCALE && (Q.has('mock') || ls.get(K.endpoint) === 'mock'),
-  setup: false, setupErr: '', pin: null, copied: null,
+  setup: false, setupErr: '', copied: null,
   done: ls.json(K.done, {}), mod: ls.json(K.mod, {}), coda: ls.json(K.coda, []), nascoste: ls.json(K.nascoste, []), lette: ls.json(K.lette, []), docChiuse: ls.json(K.docChiuse, []), docEsiti: {}, pmFatti: ls.json(K.pmFatti, []), pmChiesto: false, ultimaFirmata: 0, invio: null, invioErr: '', trascina: false, tickets: ls.json(K.ut, []), note: ls.get(K.note, ''),
   utLab: LABS[0], utText: '',
-  variante: ls.get(K.variante, 'A'), tema: ls.get(K.tema, 'auto'),
+  tema: ls.get(K.tema, 'auto'),
   pagina: '', menu: false, storicoAperte: new Set(), credito: ls.json(K.credito, null), crUsd: '', crData: '',
   ver: { dati: ls.json(K.verifiche, null), carico: false, err: '', at: 0 }, verSel: '', verClasse: '', verCorr: {},
   ele: { dati: ls.json(K.elenchi, null), carico: false, err: '', classe: '', sel: ls.json(K.eleSel, {}), titolo: '' },
@@ -289,7 +279,7 @@ function contesto() {
   const firmeOggi = (d.firme && d.firme[iso(today)]) || {};
   const fatta = b => { const k = iso(today) + '-' + b.first; return k in S.done ? !!S.done[k] : !!firmaRec(firmeOggi[String(b.first)]).firmata; };
   const rep = reportStato(d, M, today, mins);
-  return { d, now, M, mins, today, todayL, todayB, autoFase, fase: autoFase, nextDay, ndL, ndLabel, crOk, agg, aggTxt, fatta, firmeOggi, rep };
+  return { d, now, M, mins, today, todayL, todayB, autoFase, nextDay, ndL, ndLabel, crOk, agg, aggTxt, fatta, firmeOggi, rep };
 }
 // c delle sezioni (ordine, colonna, bordo, occhiello) per una pagina con una o più sezioni.
 function cPagina(kicker) {
@@ -445,7 +435,7 @@ function secOrario(x, c) {
   }
   const pend = todayL.filter(l => tm(l.e) > mins);
   const prom = pend.length ? pend.map(l => l.e + ' firma ' + l.cls).join(' · ') + '  (avviso 5 min prima della fine dell\'ora)'
-    : todayL.length ? 'Lezioni di oggi concluse: le firme sono nella sezione 02.' : 'Oggi nessuna ora da firmare. Prossimo giorno: ' + ndLabel + '.';
+    : todayL.length ? 'Lezioni di oggi concluse: le firme sono nella pagina Firme.' : 'Oggi nessuna ora da firmare. Prossimo giorno: ' + ndLabel + '.';
   const tag = M.vigore ? `<span class="tag tag-accent">In vigore dal ${esc(M.vigore)}</span>` : '';
   const leg = [suppInVista && 'Bordo tratteggiato: supplenza a tuo carico.', verInVista && 'Bordo spesso: tua verifica in agenda ClasseViva.'].filter(Boolean);
   if (leg.length) html += `<span class="small m62" style="display:block;margin-top:6px">${leg.join(' ')}</span>`;
@@ -642,7 +632,7 @@ function repFile(f, key) {
   if (daFare) btn.push('<span class="small m62">Da preparare: il file non è ancora disponibile.</span>');
   return h + (btn.length ? `<div class="row">${btn.join('')}</div>` : '') + '</div>';
 }
-const blobFile = r => { const s = atob(r.b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], { type: r.mime }); };
+const blobFile = r => new Blob([deb64(r.b64)], { type: r.mime });
 // Trascinando una scheda: Chrome salva il file dove lo si rilascia (DownloadURL); altrove arriva il link o il nome.
 document.addEventListener('dragstart', e => {
   const el = e.target.closest && e.target.closest('.rep-file[data-file]'), r = el && FILE_REP[el.dataset.file]; if (!r) return;
@@ -905,13 +895,11 @@ function salvaCredito() {
 }
 function vaiPagina(p) {
   if (p) location.hash = p; else history.pushState(null, '', location.pathname + location.search);
-  S.pagina = p; S.menu = false; scrollTo(0, 0); render();
-  if (p === 'verifiche') caricaVerifiche();
-  if (p === 'elenchi') caricaElenchi();
-  if (p === 'laboratori') caricaLaboratori();
-  if (p === 'credenziali') caricaCredenziali();
+  S.pagina = p; S.menu = false; scrollTo(0, 0); render(); caricaPagina(p);
 }
-['hashchange', 'popstate'].forEach(ev => addEventListener(ev, () => { S.pagina = paginaDaHash(); render(); if (S.pagina === 'verifiche') caricaVerifiche(); if (S.pagina === 'elenchi') caricaElenchi(); if (S.pagina === 'laboratori') caricaLaboratori(); if (S.pagina === 'credenziali') caricaCredenziali(); }));
+// Le pagine con dati propri li chiedono al backend quando si aprono.
+const caricaPagina = p => { const f = { verifiche: caricaVerifiche, elenchi: caricaElenchi, laboratori: caricaLaboratori, credenziali: caricaCredenziali }[p]; if (f) f(); };
+['hashchange', 'popstate'].forEach(ev => addEventListener(ev, () => { S.pagina = paginaDaHash(); render(); caricaPagina(S.pagina); }));
 
 /* ---------- pagina Verifiche ---------- */
 // Elenco dal backend (?verifiche=1): compiti di Classroom con "VERIFICA" nel titolo, tutto in maiuscolo. Classroom si rilegge
@@ -1094,15 +1082,19 @@ function pdfElenco(e) {
     y -= 10;
   });
   pagine.push(ops);
-  const esportato = new Date(), piede = (i) => `BT /F1 8.5 Tf 0.5 0.5 0.5 rg ${M} 30 Td ${pdfTesto('Esportato dall\'app Progetto Docente il ' + dataOra(esportato.toISOString()) + ' · pagina ' + (i + 1) + ' di ' + pagine.length)} Tj ET`;
-  // oggetti: 1 catalogo, 2 pagine, 3-4 font, poi per ogni pagina: pagina + contenuto
+  const esportato = new Date(), piede = i => `BT /F1 8.5 Tf 0.5 0.5 0.5 rg ${M} 30 Td ${pdfTesto('Esportato dall\'app Progetto Docente il ' + dataOra(esportato.toISOString()) + ' · pagina ' + (i + 1) + ' di ' + pagine.length)} Tj ET`;
+  return pdfFile(pagine.map((o, i) => o.concat(piede(i))), e.titolo, W, H);
+}
+// File PDF A4 (Helvetica e Helvetica-Bold, WinAnsi) da una lista di pagine, ognuna una lista di operatori di disegno.
+// Oggetti: 1 catalogo, 2 albero delle pagine, 3-4 font, poi per ogni pagina: pagina + contenuto.
+function pdfFile(pagine, titolo, W, H) {
   const obj = [], kids = pagine.map((_, i) => (5 + i * 2) + ' 0 R').join(' ');
   obj[1] = '<< /Type /Catalog /Pages 2 0 R >>';
   obj[2] = `<< /Type /Pages /Kids [${kids}] /Count ${pagine.length} >>`;
   obj[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
   obj[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
   pagine.forEach((o, i) => {
-    const st = o.concat(piede(i)).join('\n');
+    const st = o.join('\n');
     obj[5 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`;
     obj[6 + i * 2] = `<< /Length ${st.length} >>\nstream\n${st}\nendstream`;
   });
@@ -1110,7 +1102,7 @@ function pdfElenco(e) {
   for (let i = 1; i < obj.length; i++) { off[i] = out.length; out += `${i} 0 obj\n${obj[i]}\nendobj\n`; }
   const xref = out.length;
   out += `xref\n0 ${obj.length}\n0000000000 65535 f \n` + off.slice(1).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
-  out += `trailer\n<< /Size ${obj.length} /Root 1 0 R /Info << /Title ${pdfTesto(e.titolo)} /Author ${pdfTesto('Prof. Diego Caprini')} >> >>\nstartxref\n${xref}\n%%EOF`;
+  out += `trailer\n<< /Size ${obj.length} /Root 1 0 R /Info << /Title ${pdfTesto(titolo)} /Author ${pdfTesto('Prof. Diego Caprini')} >> >>\nstartxref\n${xref}\n%%EOF`;
   return new Blob([Uint8Array.from(out, ch => ch.charCodeAt(0))], { type: 'application/pdf' });
 }
 function esportaElenco(e) {
@@ -1296,12 +1288,10 @@ document.addEventListener('change', e => { if (e.target.id === 'lab-file' && e.t
 const ottetto = ip => { const m = String(ip || '').match(/\.(\d+)$/); return m ? '.' + m[1] : ip || '—'; };
 function mappaLab(lab) {
   if (lab.mappa) return mappaLibera(lab);
-  const pcBtn = p => `<button class="lab-pc${p.id === S.lab.pc ? ' on' : ''}${p.internet === false ? ' noint' : ''}" data-act="lab-pc" data-id="${esc(p.id)}" title="${esc((p.nome || '') + ' · ' + (p.ip || 'IP non indicato') + (p.note ? '\n' + p.note : ''))}">
-      <b>${esc(p.nome || '—')}</b><span class="lab-ip">${esc(ottetto(p.ip))}</span>${p.internet === false ? '<span class="lab-tag">no internet</span>' : ''}${p.note ? '<i class="lab-nota" aria-label="ha una nota"></i>' : ''}</button>`;
-  const banco = l => l && l.length ? `<div class="lab-banco" style="--n:${l.length}">${l.map(pcBtn).join('')}</div>` : '<div class="lab-vuoto"></div>';
+  const banco = l => l && l.length ? `<div class="lab-banco" style="--n:${l.length}">${l.map(pcBtnLab).join('')}</div>` : '<div class="lab-vuoto"></div>';
   const d = lab.docente;
   return `<div class="lab-mappa">
-    <div class="lab-fila lab-testa"><div class="lab-lato">${d ? `<div class="lab-banco lab-doc" style="--n:1">${pcBtn(d)}</div>` : ''}</div><div class="lab-corr"><span>Fronte aula</span></div><div class="lab-lato"></div></div>
+    <div class="lab-fila lab-testa"><div class="lab-lato">${d ? `<div class="lab-banco lab-doc" style="--n:1">${pcBtnLab(d)}</div>` : ''}</div><div class="lab-corr"><span>Fronte aula</span></div><div class="lab-lato"></div></div>
     ${(lab.file || []).map((f, i) => `<div class="lab-fila"><div class="lab-lato lab-sx">${banco(f.sx)}</div><div class="lab-corr"><span>${i + 1}</span></div><div class="lab-lato lab-dx">${banco(f.dx)}</div></div>`).join('')}
     <div class="lab-fila lab-piede"><div class="lab-lato"><span class="small m60">Sinistra</span></div><div class="lab-corr"><span>Corridoio</span></div><div class="lab-lato"><span class="small m60">Destra</span></div></div>
   </div>`;
@@ -1460,19 +1450,7 @@ function pdfChiudi(lab, ops, tutti, y, testo, linea, tagliato, W, H, M) {
     }
   }
   ops.push(`BT /F1 8 Tf 0.5 0.5 0.5 rg ${M} 24 Td ${pdfTesto('Esportato dall\'app Progetto Docente il ' + dataOra(new Date().toISOString()) + (lab.aggiornato ? ' · dati aggiornati al ' + dataOra(lab.aggiornato) : ''))} Tj ET`);
-  const obj = [], st = ops.join('\n');
-  obj[1] = '<< /Type /Catalog /Pages 2 0 R >>';
-  obj[2] = '<< /Type /Pages /Kids [5 0 R] /Count 1 >>';
-  obj[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
-  obj[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
-  obj[5] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>`;
-  obj[6] = `<< /Length ${st.length} >>\nstream\n${st}\nendstream`;
-  let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'; const off = [];
-  for (let i = 1; i < obj.length; i++) { off[i] = out.length; out += `${i} 0 obj\n${obj[i]}\nendobj\n`; }
-  const xref = out.length;
-  out += `xref\n0 ${obj.length}\n0000000000 65535 f \n` + off.slice(1).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
-  out += `trailer\n<< /Size ${obj.length} /Root 1 0 R /Info << /Title ${pdfTesto('Laboratorio ' + lab.nome)} /Author ${pdfTesto('Prof. Diego Caprini')} >> >>\nstartxref\n${xref}\n%%EOF`;
-  return new Blob([Uint8Array.from(out, ch => ch.charCodeAt(0))], { type: 'application/pdf' });
+  return pdfFile([ops], 'Laboratorio ' + lab.nome, W, H);
 }
 
 /* ---------- firme: modifica, copia, invio al backend ---------- */
@@ -1658,9 +1636,6 @@ function salvaVoceCred() {
 function eliminaVoceCred(id) {
   S.cred = { ...S.cred, voci: (S.cred.voci || []).filter(v => v.id !== id), apri: '', bozza: null };
   salvaCassaforte();
-}
-function copiaCred(testo, chiave) {
-  navigator.clipboard.writeText(testo).then(() => { S.copied = chiave; render(); setTimeout(() => { if (S.copied === chiave) { S.copied = null; render(); } }, 2000); }).catch(() => {});
 }
 const urlSicuro = u => /^https?:\/\//i.test(u) ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? 'https://' + u : '';
 function renderCredenziali() {
@@ -1885,12 +1860,14 @@ function documentiInCorso() {
 }
 
 /* ---------- azioni ---------- */
-function copia(key) {
-  const text = COPIE[key] || (key.startsWith('cmd-') ? CMD[key.slice(4)] : ''); if (!text) return;
-  const ok = () => { S.copied = key; render(); clearTimeout(copia._t); copia._t = setTimeout(() => { S.copied = null; render(); }, 1600); };
+// Copia negli appunti (con ripiego per i browser senza Clipboard API) e segna il pulsante «Copiato» per qualche istante.
+function copiaTesto(text, key, ms = 1600) {
+  if (!text) return;
+  const ok = () => { S.copied = key; render(); clearTimeout(copiaTesto._t); copiaTesto._t = setTimeout(() => { if (S.copied === key) { S.copied = null; render(); } }, ms); };
   const fb = () => { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) {} ta.remove(); ok(); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, fb); else fb();
 }
+const copia = key => copiaTesto(COPIE[key] || (key.startsWith('cmd-') ? CMD[key.slice(4)] : ''), key);
 function setTickets(t) { S.tickets = t; ls.set(K.ut, t); render(); }
 function addTicket() {
   const tx = S.utText.trim(); if (!tx) return;
@@ -1929,7 +1906,7 @@ document.addEventListener('click', e => {
   else if (a === 'lab-dati') apriDatiLab();
   else if (a === 'lab-salva-lab') salvaDatiLab();
   else if (a === 'lab-pw') { S.lab.mostraPw = !S.lab.mostraPw; render(); }
-  else if (a === 'lab-pw-copia') { const l = labCorrente(); if (l && l.password) navigator.clipboard.writeText(l.password).then(() => { S.copied = 'lab-pw'; render(); setTimeout(() => { if (S.copied === 'lab-pw') { S.copied = null; render(); } }, 2000); }).catch(() => {}); }
+  else if (a === 'lab-pw-copia') { const l = labCorrente(); if (l && l.password) copiaTesto(l.password, 'lab-pw', 2000); }
   else if (a === 'lab-importa') { const f = document.getElementById('lab-file'); if (f) f.click(); }
   else if (a === 'lab-pdf') { const l = labCorrente(); if (l) salvaFile('Laboratorio ' + l.nome.replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' - mappa postazioni.pdf', pdfLaboratorio(l, S.lab.pdfPw)); }
   else if (a === 'lab-aggiorna') caricaLaboratori();
@@ -1949,7 +1926,7 @@ document.addEventListener('click', e => {
     if (el.dataset.conferma !== '1') { el.dataset.conferma = '1'; el.textContent = 'Conferma: elimina la credenziale'; return; }
     eliminaVoceCred(id);
   }
-  else if (a === 'cred-copia') { const v = (S.cred.voci || []).find(x => x.id === id), k = el.dataset.campo; if (v && v[k]) copiaCred(v[k], 'cred-' + k + '-' + id); }
+  else if (a === 'cred-copia') { const v = (S.cred.voci || []).find(x => x.id === id), k = el.dataset.campo; if (v && v[k]) copiaTesto(v[k], 'cred-' + k + '-' + id, 2000); }
   else if (a === 'cred-cambio') { S.cred = { ...S.cred, fase: 'cambio-vecchia', tmp: null, msg: '', errPat: '', fatto: '', apri: '', bozza: null }; render(); scrollTo({ top: 0, behavior: 'smooth' }); }
   else if (a === 'cred-cambio-annulla') { S.cred = { ...S.cred, fase: '', tmp: null, msg: '', errPat: '' }; render(); }
   else if (a === 'rep-riprova') riprovaReport(el.dataset.data);
@@ -1988,9 +1965,6 @@ document.addEventListener('click', e => {
   }
   else if (a === 'scaricafile') { const r = FILE_REP[el.dataset.file]; if (r) salvaFile(r.nome, blobFile(r)); }
   else if (a === 'ripristina') { const r = firmaRec(((S.data.firme || {})[el.dataset.data] || {})[el.dataset.ora]); S.mod[el.dataset.key] = r.bozza || ''; ls.set(K.mod, S.mod); render(); }
-  else if (a === 'fase') { S.pin = id === modelloFase() ? null : id; render(); }
-  else if (a === 'pickfase') { S.pin = id === el.dataset.auto ? null : id; render(); }
-  else if (a === 'unpin') { S.pin = null; render(); }
   else if (a === 'firma') {
     const v = Number(el.dataset.val); S.done = { ...S.done, [el.dataset.key]: v }; ls.set(K.done, S.done);
     if (v) S.ultimaFirmata = Date.now();
@@ -2017,7 +1991,7 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'ut-text') { e.preventDefault(); addTicket(); }
   if (e.key === 'Enter' && e.target.id === 'ele-titolo') { e.preventDefault(); registraElenco(); }
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && (e.target.dataset.act === 'pickfase' || (e.target.dataset.act === 'pagina' && e.target.tagName === 'LI'))) { e.preventDefault(); e.target.click(); }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.act === 'pagina' && e.target.tagName === 'LI') { e.preventDefault(); e.target.click(); }
   if (e.key === 'Escape' && document.getElementById('ant')) chiudiAnteprima();
   else if (e.key === 'Escape' && S.menu) { S.menu = false; render(); }
 });
@@ -2046,7 +2020,6 @@ document.addEventListener('change', e => {
     S.ele.sel = { ...S.ele.sel, [c]: ordine.filter(n => l.has(n)) }; S.ele.fatto = ''; salvaSelezione(); render();
   }
   else if (t.id === 'doc-file') { inviaDocumenti([...t.files]); t.value = ''; }
-  else if (t.dataset && t.dataset.set === 'variante') { S.variante = t.value; ls.set(K.variante, t.value); render(); }
   else if (t.dataset && t.dataset.set === 'tema') { S.tema = t.value; ls.set(K.tema, t.value); render(); }
 });
 document.addEventListener('submit', async e => {
@@ -2066,18 +2039,24 @@ document.addEventListener('submit', async e => {
     S.setupErr = err.auth ? 'Codice di accesso non valido.' : 'Endpoint non raggiungibile: ' + (err.message || err) + '. Controlla l\'indirizzo e che la web app sia pubblicata con accesso “Chiunque”.';
   } finally { S.loading = false; render(); }
 });
-function modelloFase() { const n = adesso(), m = n.getHours() * 60 + n.getMinutes(); return m >= 360 && m < 840 ? 'mattina' : m >= 840 && m < 1195 ? 'pomeriggio' : 'sera'; }
 
 /* ---------- ciclo di vita ---------- */
-if (S.pagina === 'verifiche' || (collegato() && !S.ver.dati)) caricaVerifiche();
-if (S.pagina === 'laboratori') caricaLaboratori();
-if (S.pagina === 'credenziali') caricaCredenziali();
-if (S.pagina === 'elenchi') caricaElenchi(); // anche per il contatore delle verifiche da correggere
-setInterval(() => {
-  if (S.setup || !collegato()) return;
-  if (document.visibilityState === 'visible' && verificheInAttesa()) caricaVerifiche();
-  if (document.visibilityState === 'visible' && (Date.now() - S.lastFetch > 15 * 60e3 || bozzaInArrivo() || reportInArrivo() || documentiInCorso())) carica(); else render();
+ls.del('pd_variante'); // impostazione di una vecchia versione, non più usata
+if (S.pagina !== 'verifiche' && collegato() && !S.ver.dati) caricaVerifiche(); // serve anche al contatore delle verifiche da correggere
+caricaPagina(S.pagina);
+setInterval(() => { // ogni 30 secondi: orologio e dati; con l'app in secondo piano non fa nulla (il ritorno in primo piano aggiorna)
+  if (S.setup || !collegato() || document.visibilityState !== 'visible') return;
+  if (verificheInAttesa()) caricaVerifiche();
+  if (Date.now() - S.lastFetch > 15 * 60e3 || bozzaInArrivo() || reportInArrivo() || documentiInCorso()) carica(); else if (!staScrivendo()) render();
 }, 30e3);
+// Mentre si scrive in un campo di testo (un tasto nell'ultimo minuto) il ridisegno periodico, che serve solo all'orologio,
+// aspetta: rifare il campo chiuderebbe la tastiera su iPhone/iPad e azzererebbe l'annulla.
+let ultimoTasto = 0;
+document.addEventListener('input', () => { ultimoTasto = Date.now(); }, true);
+function staScrivendo() {
+  const a = document.activeElement;
+  return Date.now() - ultimoTasto < 60e3 && !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file)$/.test(a.type)));
+}
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || S.setup || !collegato()) return;
   if (Date.now() - S.lastFetch > 10 * 60e3) carica(); else render();
@@ -2110,11 +2089,18 @@ addEventListener('pagehide', () => bloccaCredenziali());
 })();
 
 if ('serviceWorker' in navigator && !S.mock) {
-  // Quando una nuova versione del service worker prende il controllo, ricarica una volta per usare i file nuovi.
+  // Quando una nuova versione del service worker prende il controllo, ricarica per usare i file nuovi (al più una volta al
+  // minuto, così un errore non diventa un ciclo). Le versioni nuove si cercano al ritorno in primo piano e ogni ora: sul Mac
+  // l'app resta aperta per giorni e senza il controllo orario non si aggiornerebbe.
   const primoController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (primoController && !sessionStorage.getItem('pd_ricaricata')) { sessionStorage.setItem('pd_ricaricata', '1'); location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    const ultima = Number(sessionStorage.getItem('pd_ricaricata')) || 0;
+    if (primoController && Date.now() - ultima > 60e3) { sessionStorage.setItem('pd_ricaricata', String(Date.now())); location.reload(); }
+  });
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    const cerca = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cerca(); });
+    setInterval(cerca, 3600e3);
   }).catch(() => {});
 }
 
