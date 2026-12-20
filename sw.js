@@ -6,7 +6,7 @@
 // Font Google: cache-first.
 const VERSION = 'v38';
 const SHELL = 'shell-' + VERSION, DATA = 'data-v1', FONTS = 'fonts-v1';
-const FILES = ['./', './index.html', './app.js', './app.css', './industry-styles.css', './manifest.webmanifest',
+const FILES = ['./', './index.html', './accesso.js', './app.js', './vendor/firebase-auth.js', './app.css', './industry-styles.css', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const SNAP = 'ultimo-snapshot', RETE_LENTA_MS = 4000;
 const ALTRI_DATI = ['file', 'verifiche', 'elenchi', 'laboratori', 'credenziali', 'promemoria', 'richiesta_verifiche'];

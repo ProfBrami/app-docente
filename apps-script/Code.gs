@@ -73,8 +73,10 @@ function installa() {
 /* ---------- web app ---------- */
 function doGet(e) {
   const p = (e && e.parameter) || {};
-  const tok = PropertiesService.getScriptProperties().getProperty('TOKEN');
-  if (!tok || !uguali_(String(p.token || ''), tok)) return json_({ errore: 'non autorizzato' });
+  const ses = autorizzato_(p.token);
+  if (!ses) return json_({ errore: 'non autorizzato' });
+  if (p.stato) return json_({ stato: leggiStato_() });
+  if (p.sessioni) return json_({ sessioni: elencoSessioni_(ses) });
   if (p.file) return json_(scaricaDocumento_(p.file));
   if (p.verifiche) return json_(verificheSnap_());
   if (p.elenchi) return json_(elenchiSnap_());
@@ -83,7 +85,8 @@ function doGet(e) {
   if (p.promemoria) return json_({ promemoria: promemoriaApple_() });
   if (p.richiesta_verifiche) return json_({ richiesta: P_().getProperty('VER_RICHIESTA') || null });
   const snap = p.refresh === '1' ? aggiorna() : (leggiSnap_() || aggiorna());
-  return json_(snap);
+  // stato condiviso tra i dispositivi e versione dell'accesso: non entrano nello snapshot in cache
+  return json_(Object.assign({}, snap, { stato: leggiStato_(), meta: Object.assign({}, snap.meta, { accesso: VERSIONE_ACCESSO }) }));
 }
 
 // POST con corpo text/plain (nessun preflight CORS). Azioni:
@@ -92,9 +95,12 @@ function doGet(e) {
 function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (err) { return json_({ errore: 'richiesta non valida' }); }
-  const tok = P_().getProperty('TOKEN');
-  if (!tok || !uguali_(String(b.token || ''), tok)) return json_({ errore: 'non autorizzato' });
+  if (b.azione === 'accesso') { try { return json_(accedi_(b)); } catch (err) { return json_({ errore: String(err.message || err).slice(0, 300) }); } }
+  const ses = autorizzato_(b.token);
+  if (!ses) return json_({ errore: 'non autorizzato' });
   try {
+    if (b.azione === 'stato_salva') return json_(salvaStato_(b));
+    if (b.azione === 'sessione_revoca') return json_(revocaSessione_(b, ses));
     if (b.azione === 'classroom') return json_(riceviClassroom_(b));
     if (b.azione === 'genera') return json_(riceviStream_(b));
     if (b.azione === 'firma') return json_(salvaFirmaCopiata_(b));
@@ -1669,3 +1675,106 @@ function uguali_(a, b) { // confronto a tempo costante
   return r === 0;
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+/* ---------- accesso con Google e stato condiviso tra i dispositivi ---------- */
+// L'app accede una volta per dispositivo con l'account Google (Firebase Auth, progetto gratuito «gruppo-servizio»).
+// accedi_ verifica il token presso Google, accetta solo l'account del docente (proprietario dello script, o la
+// Script Property ACCOUNT con gli indirizzi ammessi separati da virgola) e crea una chiave di sessione per quel
+// dispositivo: nelle Script Properties resta solo la sua impronta SHA-256 (SES_…). Il TOKEN continua a valere per lo
+// script della scuola e per il Mac. La chiave API qui sotto è pubblica (è nella pagina dell'app): serve solo a
+// chiedere a Google di verificare il token.
+const FIREBASE_API_KEY = 'AIzaSyBpRukPWHtAfWtXR27QPQjZDJN899YK5q8';
+const VERSIONE_ACCESSO = 1;
+const MAX_SESSIONI = 20;
+
+// Restituisce { tipo: 'token' } o la sessione del dispositivo, altrimenti null.
+function autorizzato_(cred) {
+  cred = String(cred || '');
+  if (!cred) return null;
+  const tok = P_().getProperty('TOKEN');
+  if (tok && uguali_(cred, tok)) return { tipo: 'token' };
+  if (!/^s1\.[0-9a-f]{64}$/.test(cred)) return null;
+  const chiave = 'SES_' + impronta_(cred), raw = P_().getProperty(chiave);
+  if (!raw) return null;
+  let s; try { s = JSON.parse(raw); } catch (e) { return null; }
+  if (Date.now() - new Date(s.ultimo || 0).getTime() > 864e5) { s.ultimo = new Date().toISOString(); P_().setProperty(chiave, JSON.stringify(s)); }
+  return Object.assign(s, { tipo: 'sessione', chiave: chiave });
+}
+function impronta_(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
+function accountAmmessi_() {
+  const lista = String(P_().getProperty('ACCOUNT') || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  if (!lista.length) { const io = Session.getEffectiveUser().getEmail(); if (io) lista.push(io.toLowerCase()); }
+  return lista;
+}
+function accedi_(b) {
+  const idToken = String(b.idToken || '');
+  if (!idToken || idToken.length > 5000) return { errore: 'accesso Google non valido' };
+  const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY,
+    { method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: idToken }), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return { errore: 'accesso Google non valido o scaduto: riprova' };
+  const u = (JSON.parse(r.getContentText()).users || [])[0] || {};
+  const email = String(u.email || '').toLowerCase();
+  const google = (u.providerUserInfo || []).some(x => x.providerId === 'google.com');
+  if (!email || !u.emailVerified || !google) return { errore: 'accesso Google non valido' };
+  const ammessi = accountAmmessi_();
+  if (!ammessi.length) return { errore: 'account del docente sconosciuto: aggiungi la Script Property ACCOUNT con il tuo indirizzo Gmail' };
+  if (ammessi.indexOf(email) < 0) return { errore: 'L\'account ' + email + ' non è autorizzato: accedi con l\'account Google del docente.' };
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const cred = 's1.' + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    const ora = new Date().toISOString();
+    P_().setProperty('SES_' + impronta_(cred), JSON.stringify({ dispositivo: String(b.dispositivo || 'Dispositivo').slice(0, 60), email: email, creato: ora, ultimo: ora, v: Number(b.versione) || 1 }));
+    // al massimo MAX_SESSIONI dispositivi: oltre, si scollega quello usato meno di recente
+    const tutte = sessioni_();
+    tutte.sort((x, y) => String(y.s.ultimo).localeCompare(String(x.s.ultimo))).slice(MAX_SESSIONI).forEach(x => P_().deleteProperty(x.chiave));
+    return { ok: true, sessione: cred, email: email };
+  } finally { lock.releaseLock(); }
+}
+function sessioni_() {
+  const props = P_().getProperties();
+  return Object.keys(props).filter(k => k.indexOf('SES_') === 0).map(k => { let s = {}; try { s = JSON.parse(props[k]); } catch (e) {} return { chiave: k, s: s }; });
+}
+function elencoSessioni_(ses) {
+  return sessioni_().map(x => ({ id: x.chiave.slice(4, 16), dispositivo: x.s.dispositivo || '', creato: x.s.creato || '', ultimo: x.s.ultimo || '', questo: ses.chiave === x.chiave }))
+    .sort((a, b) => String(b.ultimo).localeCompare(String(a.ultimo)));
+}
+function revocaSessione_(b, ses) {
+  const id = String(b.id || '');
+  if (id === 'questo') { if (ses.chiave) P_().deleteProperty(ses.chiave); return { ok: true }; }
+  if (!/^[0-9a-f]{12}$/.test(id)) return { errore: 'dispositivo non valido' };
+  sessioni_().filter(x => x.chiave.slice(4, 16) === id).forEach(x => P_().deleteProperty(x.chiave));
+  return { ok: true, sessioni: elencoSessioni_(ses) };
+}
+
+// Stato condiviso: { chiave: { v: valore, t: ora dell'ultima modifica in ms } }, vince la modifica più recente.
+// Salvato a pezzi in STA_0..n (limite di 9 kB per proprietà), solo ASCII così i pezzi non spezzano i caratteri.
+const STATO_PEZZO = 8000, STATO_MAX = 300000;
+function leggiStato_() {
+  const n = Number(P_().getProperty('STA_N') || 0);
+  let s = ''; for (let i = 0; i < n; i++) s += P_().getProperty('STA_' + i) || '';
+  try { const o = s ? JSON.parse(s) : {}; return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+}
+function scriviStato_(o) {
+  const s = JSON.stringify(o).replace(/[\u007f-\uffff]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
+  if (s.length > STATO_MAX) throw new Error('stato troppo grande (' + Math.round(s.length / 1000) + ' kB)');
+  const n = Math.max(1, Math.ceil(s.length / STATO_PEZZO)), prima = Number(P_().getProperty('STA_N') || 0), pezzi = { STA_N: String(n) };
+  for (let i = 0; i < n; i++) pezzi['STA_' + i] = s.slice(i * STATO_PEZZO, (i + 1) * STATO_PEZZO);
+  P_().setProperties(pezzi);
+  for (let i = n; i < prima; i++) P_().deleteProperty('STA_' + i);
+}
+function salvaStato_(b) {
+  const voci = b.voci && typeof b.voci === 'object' ? b.voci : {};
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const cur = leggiStato_(); let cambiato = false;
+    Object.keys(voci).forEach(k => {
+      const x = voci[k];
+      if (!/^pd_[a-z_]{1,30}$/.test(k) || !x || typeof x.t !== 'number' || !isFinite(x.t)) return;
+      if (!cur[k] || x.t > cur[k].t) { cur[k] = { v: x.v === undefined ? null : x.v, t: x.t }; cambiato = true; }
+    });
+    if (cambiato) scriviStato_(cur);
+    return { ok: true, stato: cur };
+  } finally { lock.releaseLock(); }
+}

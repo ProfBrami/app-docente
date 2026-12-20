@@ -56,7 +56,7 @@ const safeUrl = u => /^https:\/\//i.test(String(u || '')) ? esc(u) : '';
 const ls = {
   get(k, def) { try { const v = localStorage.getItem(k); return v === null ? def : v; } catch (e) { return def; } },
   json(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch (e) { return def; } },
-  set(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) {} },
+  set(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) {} Sync.segna(k); }, // Sync: accesso.js
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
 
@@ -142,11 +142,16 @@ async function carica(refresh) {
   try {
     const { j, daCache } = await scarica(urlDati(refresh));
     S.data = j; S.offline = daCache; S.cachedAt = daCache ? (j.meta.aggiornato || null) : null;
-    if (!daCache && !S.mock) { ls.set(K.last, j); svuotaCoda(); }
+    if (!daCache && !S.mock) {
+      ls.set(K.last, j); svuotaCoda();
+      if (j.stato) Sync.ricevi(j.stato); // stato condiviso tra i dispositivi (accesso.js)
+      else if (Sync.attivo && !(j.meta && j.meta.accesso)) Sync.disattiva(); // backend non ancora aggiornato
+    }
     // lo stato "firmata" confermato dal backend sostituisce quello locale (vale per tutti i dispositivi)
     Object.keys(S.done).forEach(k => { const [y, m, g, o] = k.split('-'), r = firmaRec(((j.firme || {})[y + '-' + m + '-' + g] || {})[o]); if (!!r.firmata === !!S.done[k] && !S.coda.some(q => q.azione === 'firmata')) delete S.done[k]; });
     ls.set(K.done, S.done);
   } catch (err) {
+    if (err.auth && !S.mock && /^s1\./.test(ls.get(K.token, ''))) { S.loading = false; S.refreshing = false; Accesso.esci('Questo dispositivo è stato scollegato: accedi di nuovo.'); return; }
     S.error = err.auth ? 'Codice di accesso non valido: controlla il collegamento.' : 'Endpoint non raggiungibile (' + (err.message || err) + ').';
     if (!err.auth) {
       const last = S.data || (!S.mock && ls.json(K.last, null));
@@ -209,31 +214,11 @@ function render() {
   document.documentElement.dataset.theme = S.tema;
   const act = document.activeElement, focusId = act && act.id, sel = act && 'selectionStart' in act ? [act.selectionStart, act.selectionEnd] : null, top = act ? act.scrollTop : 0;
 
-  if (!collegato() || S.setup) root.innerHTML = renderSetup();
+  if (!collegato() || S.setup || Accesso.richiesto()) root.innerHTML = renderAccesso(); // accesso.js
   else if (!S.data) root.innerHTML = renderAttesa();
   else root.innerHTML = renderApp();
 
   if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) {} el.scrollTop = top; } }
-}
-
-function renderSetup() {
-  const ep = ls.get(K.endpoint, ''), annulla = collegato() && S.setup;
-  return `<div class="setup-wrap"><div class="blueprint setup">${CORNERS}
-    <span class="kicker">Progetto Docente · primo avvio</span>
-    <h2 class="hd">Collega i tuoi dati</h2>
-    <p class="m70">Incolla l'indirizzo della web app Apps Script e il codice di accesso (la Script Property <code>TOKEN</code>). Restano solo su questo dispositivo.</p>
-    <form id="setup-form" autocomplete="off" novalidate>
-      <div class="field"><label for="f-ep">Indirizzo endpoint</label>
-        <input class="input" id="f-ep" name="ep" type="url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(ep === 'mock' ? '' : ep)}"></div>
-      <div class="field"><label for="f-tk">Codice di accesso</label>
-        <input class="input" id="f-tk" name="tk" type="password" autocapitalize="off" spellcheck="false" autocomplete="off"></div>
-      ${S.setupErr ? `<div class="err" role="alert">${esc(S.setupErr)}</div>` : ''}
-      <div class="row">
-        <button class="btn btn-primary blueprint" type="submit" ${S.loading ? 'disabled' : ''}>${CORNERS}${S.loading ? 'Verifico…' : 'Collega'}</button>
-        ${annulla ? '<button class="btn btn-ghost" type="button" data-act="setup-annulla">Annulla</button>' : ''}
-      </div>
-      ${LOCALE ? '<p class="small m60">Sviluppo: scrivi <code>mock</code> come endpoint per usare dev/esempio-21-10-2026.json.</p>' : ''}
-    </form></div></div>`;
 }
 
 function renderAttesa() {
@@ -809,7 +794,7 @@ function secUT(x, c) {
   const nOpen = S.tickets.filter(t => t.stato !== 'Chiusa').length;
   let inner = head('ut', c, 'Ufficio Tecnico · segnalazioni', `<span class="tag tag-accent">${nOpen} aperte</span>`);
   if (S.tickets.length) inner += `<ul class="plain ut">${S.tickets.map(t => `<li style="opacity:${t.stato === 'Chiusa' ? 0.5 : 1}"><span class="col" style="flex:1;min-width:0"><span style="font-weight:500;text-wrap:pretty">${esc(t.text)}</span><span class="small m62">${esc(t.lab)} · ${esc(t.data)}</span></span><button class="btn btn-secondary" style="min-width:84px" data-act="ut-cycle" data-id="${esc(t.id)}">${esc(t.stato)}</button><button class="btn btn-ghost" aria-label="Elimina" data-act="ut-del" data-id="${esc(t.id)}">×</button></li>`).join('')}</ul>`;
-  else inner += '<span class="small m62">Nessuna segnalazione. Salvate su questo dispositivo.</span>';
+  else inner += `<span class="small m62">Nessuna segnalazione. ${Sync.attivo ? 'Sincronizzate su tutti i dispositivi.' : 'Salvate su questo dispositivo.'}</span>`;
   inner += `<div class="ut-add"><select class="input" id="ut-lab" style="flex:0 0 120px;width:auto" aria-label="Laboratorio">${LABS.map(l => `<option${l === S.utLab ? ' selected' : ''}>${l}</option>`).join('')}</select>
     <input class="input" id="ut-text" style="flex:1 1 160px;width:auto" placeholder="Nuova segnalazione…" value="${esc(S.utText)}" aria-label="Nuova segnalazione">
     <button class="btn btn-secondary" data-act="ut-add">Aggiungi</button></div>`;
@@ -817,7 +802,7 @@ function secUT(x, c) {
 }
 
 function secNote(x, c) {
-  return sec('note', c, `<header class="sec-h" style="flex-wrap:nowrap"><div><span class="kicker">${esc(c.k.note)}</span><h3>Note rapide</h3></div><span class="m58" style="font-size:11px">Salvate su questo dispositivo</span></header>
+  return sec('note', c, `<header class="sec-h" style="flex-wrap:nowrap"><div><span class="kicker">${esc(c.k.note)}</span><h3>Note rapide</h3></div><span class="m58" style="font-size:11px">${Sync.attivo ? 'Sincronizzate su tutti i dispositivi' : 'Salvate su questo dispositivo'}</span></header>
     <textarea class="input note" id="note" placeholder="Appunti per domani, cose da dire in classe, materiali da portare…" aria-label="Note rapide">${esc(S.note)}</textarea>`, 12);
 }
 
@@ -828,7 +813,7 @@ function renderFoot() {
     <div class="foot-g"><span class="kicker">Tema</span>${seg('tema', S.tema, [['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']])}</div>
     <div class="foot-g" style="flex:1 1 260px"><span class="kicker">Stato fonti</span><ul class="plain fonti">${fonti.map(([k, f]) => `<li><span class="tag ${f.ok ? 'tag-accent' : 'tag-outline'}">${esc(k)}</span><span class="m65">${f.ok ? esc(f.letti || 0) + ' elementi letti' : esc(f.errore || 'non raggiungibile')}</span></li>`).join('') || '<li class="m65">—</li>'}</ul></div>
     ${MAC && !S.mock ? (COPIE.collegamento = ls.get(K.endpoint, '') + '\n' + ls.get(K.token, ''), `<div class="foot-g" style="flex:1 1 260px"><span class="kicker">Promemoria di Apple</span><span class="small m65">Le cose da fare con scadenza delle circolari trascinate diventano promemoria (elenco «Scuola»): il Mac li crea una volta al giorno, alla prima accensione. Allo script serve il collegamento: copialo qui e incollalo nel file <code>collegamento.txt</code> (una volta sola).</span><div class="row"><button class="btn btn-ghost" data-act="copy" data-key="collegamento">${S.copied === 'collegamento' ? 'Copiato ✓' : 'Copia collegamento per il Mac'}</button></div></div>`) : ''}
-    <div class="foot-g"><span class="kicker">Collegamento</span><div class="row"><button class="btn btn-ghost" data-act="setup">Modifica collegamento</button><button class="btn btn-ghost" data-act="scollega">Scollega</button></div></div>
+    ${renderAccount()}
   </section>`;
 }
 
@@ -2001,12 +1986,7 @@ document.addEventListener('click', e => {
   else if (a === 'ut-add') addTicket();
   else if (a === 'setup') { S.setup = true; S.setupErr = ''; render(); }
   else if (a === 'setup-annulla') { S.setup = false; render(); }
-  else if (a === 'scollega') {
-    if (el.dataset.conferma !== '1') { el.dataset.conferma = '1'; el.textContent = 'Conferma: scollega e cancella i dati salvati'; return; }
-    [K.endpoint, K.token, K.last].forEach(ls.del);
-    if (window.caches) caches.delete('data-v1');
-    S.data = null; S.mock = false; S.error = null; S.setup = false; render();
-  }
+
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'ut-text') { e.preventDefault(); addTicket(); }
@@ -2052,7 +2032,8 @@ document.addEventListener('submit', async e => {
   S.loading = true; S.setupErr = ''; render();
   try {
     const { j } = await scarica(ep + '?token=' + encodeURIComponent(tk) + '&_=' + Date.now());
-    ls.set(K.endpoint, ep); ls.set(K.token, tk); ls.set(K.last, j);
+    ls.set(K.endpoint, ep); ls.set(K.token, tk); ls.set(K.last, j); Accesso.conCodice();
+    if (j.meta && j.meta.accesso) localStorage.setItem('pd_backend_accesso', '1');
     S.mock = false; S.data = j; S.offline = false; S.error = null; S.setup = false; S.lastFetch = Date.now();
   } catch (err) {
     S.setupErr = err.auth ? 'Codice di accesso non valido.' : 'Endpoint non raggiungibile: ' + (err.message || err) + '. Controlla l\'indirizzo e che la web app sia pubblicata con accesso “Chiunque”.';
@@ -2126,3 +2107,4 @@ if ('serviceWorker' in navigator && !S.mock) {
 if (!S.mock && collegato()) { const last = ls.json(K.last, null); if (valido(last)) { S.data = last; S.offline = false; } }
 render();
 carica();
+Accesso.avvia(); // completa un accesso Google con redirect

@@ -35,6 +35,10 @@
               }
             }
           }
+        },
+        "accesso": {
+          "type": "integer",
+          "description": "Versione dell'accesso con Google gestita dal backend (assente nei backend vecchi)."
         }
       }
     },
@@ -576,6 +580,23 @@
       "description": "Invii di documenti trascinati nell'app (ultimi 8): stato in_coda | produzione | completato | errore, analisi secondo la skill gestione-circolari-ciusa, documenti prodotti scaricabili con ?file=<file_id>",
       "items": {
         "type": "object"
+      }
+    },
+    "stato": {
+      "type": "object",
+      "description": "Stato condiviso tra i dispositivi: chiave del localStorage → { v: valore, t: ora dell'ultima modifica in ms }. Vince la modifica più recente.",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "v",
+          "t"
+        ],
+        "properties": {
+          "v": {},
+          "t": {
+            "type": "number"
+          }
+        }
       }
     }
   }
