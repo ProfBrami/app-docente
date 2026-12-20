@@ -4,7 +4,7 @@
 // Dati dall'endpoint Apps Script: network-first con fallback all'ultimo JSON valido (header X-Dashboard-Cache: 1);
 // si salva solo lo snapshot principale (non verifiche, elenchi, laboratori, credenziali né i file scaricati).
 // Font Google: cache-first.
-const VERSION = 'v38';
+const VERSION = 'v39';
 const SHELL = 'shell-' + VERSION, DATA = 'data-v1', FONTS = 'fonts-v1';
 const FILES = ['./', './index.html', './accesso.js', './app.js', './vendor/firebase-auth.js', './app.css', './industry-styles.css', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
