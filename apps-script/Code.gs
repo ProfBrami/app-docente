@@ -743,21 +743,34 @@ function aggiungiLaboratoriDrive_(lista) {
   const dir = cartellaDati_(); if (!dir) return false;
   const fs = fileDati_(dir, 'laboratori-aggiunte.json');
   if (!fs.length) return false;
-  const ts = String(Math.max(...fs.map(f => f.getLastUpdated().getTime())));
+  // il prefisso fa rileggere i file quando cambiano le regole di lettura (v2: aggiornamenti della disposizione)
+  const ts = 'v2:' + Math.max(...fs.map(f => f.getLastUpdated().getTime()));
   if (P_().getProperty('LAB_AGGIUNTE_TS') === ts) return false;
   const visti = JSON.parse(P_().getProperty('LAB_IMPORTATI') || '[]');
-  let aggiunti = 0;
-  fs.forEach(f => {
+  let cambiati = 0;
+  fs.slice().reverse().forEach(f => { // dal file più vecchio al più recente
     const j = JSON.parse(f.getBlob().getDataAsString());
     (Array.isArray(j.laboratori) ? j.laboratori : []).forEach(l => {
       const id = String((l && l.id) || '');
-      if (!id || !String(l.nome || '').trim() || !Array.isArray(l.file) || visti.indexOf(id) >= 0) return;
+      if (!id) return;
+      // { id, disposizione: 'versione', mappa }: nuova posizione di banchi e arredi di un laboratorio già salvato.
+      // I dati dei PC (IP, note…) restano quelli modificati nell'app; ogni versione si applica una volta sola.
+      if (l.disposizione) {
+        const chiave = id + '@' + l.disposizione, att = lista.find(x => x.id === id);
+        if (visti.indexOf(chiave) >= 0 || !att || !att.mappa || !l.mappa || !Array.isArray(l.mappa.banchi)) return;
+        visti.push(chiave);
+        const pc = {}; (att.mappa.banchi || []).forEach(b => (b.pc || []).forEach(p => { pc[p.id] = p; }));
+        att.mappa = { ...l.mappa, banchi: l.mappa.banchi.map(b => ({ ...b, pc: (b.pc || []).map(p => pc[p.id] || p) })) };
+        cambiati++;
+        return;
+      }
+      if (!String(l.nome || '').trim() || !Array.isArray(l.file) || visti.indexOf(id) >= 0) return;
       visti.push(id);
-      if (!lista.some(x => x.id === id)) { lista.push(l); aggiunti++; }
+      if (!lista.some(x => x.id === id)) { lista.push(l); cambiati++; }
     });
   });
   P_().setProperties({ LAB_IMPORTATI: JSON.stringify(visti), LAB_AGGIUNTE_TS: ts });
-  return aggiunti > 0;
+  return cambiati > 0;
 }
 function salvaLaboratori_(lista) {
   const prima = JSON.parse(P_().getProperty('LAB_STATO') || 'null') || { n: 0 };
